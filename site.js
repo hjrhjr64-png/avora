@@ -266,7 +266,7 @@ function prepareLinkHover(control) {
 }
 all([
   '.bar > .micro', '#menu :is(.numbered a, .menu-bottom a, .menu-top .micro, #close-menu)',
-  '#footer :is(nav a, .socials a, .email, #privacy-button)'
+  '#footer :is(nav a, .socials a, .email, .footer-legal-links > *), #privacy .privacy-close'
 ].join(',')).forEach(prepareLinkHover);
 
 function startTextReveals() {
@@ -1511,6 +1511,7 @@ function measure() {
     seekPage(scrollAt(previousTime));
   }
   schedule();
+  if (menu.open) requestAnimationFrame(placeMenuHeader);
 }
 function cancelPageScroll() {
   selectedSlide = null;
@@ -1604,8 +1605,41 @@ window.addEventListener('popstate', () => {
   if (target?.classList.contains('anchor')) requestAnimationFrame(() => landOnChapter(target));
 });
 const menuButton = $('#menu-button');
-const menuOffscreen = 'translateY(-100%)';
-const menuEnterDuration = 700;
+const menuTop = menu.querySelector('.menu-top');
+const mastDiscuss = mastBar.querySelector('[aria-controls="enquiry-dialog"]');
+const mastDiscussSuffix = mastDiscuss.querySelector('.desktop-word');
+const menuDiscussSuffix = menuTop.querySelector('.desktop-word');
+const mastWordmark = mastBar.querySelector('.compact-wordmark img');
+const menuEnterDuration = 360;
+function placeMenuHeader() {
+  const trigger = menuButton.getBoundingClientRect();
+  const triggerText = menuButton.querySelector('.menu-label').getBoundingClientRect();
+  const discuss = mastDiscuss.getBoundingClientRect();
+  const mark = mastWordmark.getBoundingClientRect();
+  const text = getComputedStyle(mastDiscuss);
+  const suffix = getComputedStyle(mastDiscussSuffix);
+  const row = trigger.top + trigger.height / 2;
+  const compact = mast.classList.contains('is-compact');
+  const values = {
+    'head-extra': Math.max(0, row - 25) + 'px',
+    'row-center': row + 'px',
+    'close-left': trigger.left + 'px',
+    'close-width': trigger.width + 'px',
+    'close-icon-x': (triggerText.left + triggerText.width / 2 - trigger.left) + 'px',
+    'discuss-left': discuss.left + 'px',
+    'discuss-width': discuss.width + 'px',
+    'control-height': discuss.height + 'px',
+    'control-font': text.fontSize,
+    'control-leading': text.lineHeight,
+    'control-spacing': text.letterSpacing,
+    'mark-center': (mark.left + mark.width / 2) + 'px',
+    'mark-y': (compact ? mark.top + mark.height / 2 : row) + 'px',
+    'suffix-width': mastDiscussSuffix.getBoundingClientRect().width + 'px',
+    'suffix-opacity': suffix.opacity
+  };
+  menuDiscussSuffix.hidden = suffix.display === 'none';
+  for (const [property, value] of Object.entries(values)) menu.style.setProperty('--menu-' + property, value);
+}
 const menuItems = [...menu.querySelectorAll('.numbered a, .menu-bottom')];
 const menuCopyLines = menu.querySelectorAll('.menu-copy-mask > span');
 let menuItemMotions = [];
@@ -1622,10 +1656,11 @@ function openMenu() {
     return;
   }
   resetScrollInput();
+  placeMenuHeader();
   menu.showModal();
   menuButton.setAttribute('aria-expanded','true');
   if (motion.matches || !menu.animate) return;
-  menuMotion = menu.animate([{transform:menuOffscreen, opacity:0}, {transform:'translateY(0)', opacity:1}],
+  menuMotion = menu.animate([{opacity:0}, {opacity:1}],
     {duration:menuEnterDuration, easing:'cubic-bezier(.22,.75,.23,1)'});
   menuItemMotions = menuItems.map((item, index) => item.animate([
     {opacity:0, transform:'translateY(8px)'},
@@ -1643,13 +1678,12 @@ function closeMenu() {
   menuClosing = true;
   if (motion.matches || !menu.animate) return menu.close();
   menu.classList.add('menu-closing');
-  const {transform, opacity} = getComputedStyle(menu);
+  const {opacity} = getComputedStyle(menu);
   menuItemMotions.forEach(animation => {
     if (animation.playState === 'running') animation.pause();
   });
   menuMotion?.cancel();
-  menuMotion = menu.animate([{transform:transform === 'none' ? 'translateY(0)' : transform, opacity},
-    {transform:menuOffscreen, opacity:0}], {duration:580, easing:'cubic-bezier(.45,0,.75,.5)', fill:'forwards'});
+  menuMotion = menu.animate([{opacity}, {opacity:0}], {duration:260, easing:'ease-in', fill:'forwards'});
   menuMotion.finished.then(() => menu.close(), () => {});
 }
 $('#close-menu').addEventListener('click', closeMenu);
@@ -2175,8 +2209,18 @@ contactForm.addEventListener('submit', event => {
   enquiryConfirmation.hidden = false;
   enquiryIntro.hidden = true;
   enquirySubmit.hidden = true;
-  formStatus.textContent = 'Send the draft from your email app — we’ll get in touch once we receive it.';
+  formStatus.textContent = 'Draft prepared. Send it from your email app.';
   formStatus.focus({preventScroll:true});
+  setTimeout(() => {
+    const returnFocus = document.activeElement === formStatus && !contactForm.inert;
+    enquiryInputs.inert = false;
+    enquiryConfirmation.hidden = true;
+    enquiryIntro.hidden = false;
+    enquirySubmit.hidden = false;
+    formStatus.textContent = '';
+    enquiryDraft.removeAttribute('href');
+    if (returnFocus) enquirySubmit.focus({preventScroll:true});
+  }, 2500);
   enquiryDraft.click();
 });
 let stageResizeTimer;
