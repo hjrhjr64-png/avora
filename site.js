@@ -481,8 +481,27 @@ const panoramaMaster = !packagedMedia && !compactMedia && !tabletHouse && !adapt
   ? scrubPath('village', 'desktop') : villagePath;
 const village = new ScrubFilm(villageCanvas,{path:panoramaMaster,
   fallback:{asset:(folder,index) => sequenceAsset(folder,index,'jpg')}});
+// Both streams have the same dimensions, pose numbers and camera path. The
+// smaller one covers movement while the original master is still downloading.
+const villageMotion = packagedMedia ? null : new ScrubFilm(villageCanvas, {path:panoramaMaster + '-motion', fallback:false});
+let panoramaPlayer = village;
 function showVillage(pose, paint = true) {
-  village.set(villageFolder, pose, 121, paint);
+  let player = village;
+  if (villageMotion && !villageMotion.failed && (villageMotion.video || villageMotion.config) &&
+      (!villageMotion.downloadFinished || villageMotion.bytes || villageMotion.video)) {
+    player = villageMotion;
+    if (village.bytes && village.config) {
+      if (panoramaPlayer === village) player = village;
+      else {
+        // Hand over only when the full master can paint the exact same angle.
+        village.set(villageFolder, pose, 121, false);
+        if (village.frames.has(Math.round(pose) - 1)) player = village;
+      }
+    }
+  }
+  if (player !== panoramaPlayer) player.shown = null;
+  panoramaPlayer = player;
+  player.set(villageFolder, pose, 121, paint);
 }
 const orbitFolder = models + 'orbit';
 const morphFolder = models + 'morph';
@@ -545,6 +564,7 @@ const wall = new ScrubFilm($('#wall-sequence'),{
   fallback:wallImages
 });
 const frameSequences = [village, house, facadePose, wall];
+if (villageMotion) frameSequences.push(villageMotion);
 
 const wallLayerStack = $('#wall-layers');
 const preferWallPng = !packagedMedia && new URLSearchParams(location.search).get('wall') !== 'video';
@@ -1618,9 +1638,9 @@ function storyPosition(target, now) {
   // past them. Reduced motion and chapter links bypass this visual clock.
   const film = current >= 5.23 && current <= 6.8 ? house
     : current > 15.10 && current <= 17.05 ? facadePose
-    : current >= 1.82 && current <= 3.74 ? village : null;
+    : current >= 1.82 && current <= 3.74 ? panoramaPlayer : null;
   const wanted = film?.wanted?.index, drawn = film?.shown?.index;
-  const stride = film === facadePose ? (film.bytes ? 12 : 36) : (film?.bytes ? 8 : 24);
+  const stride = !packagedMedia && film === panoramaPlayer ? 6 : film === facadePose ? (film.bytes ? 12 : 36) : (film?.bytes ? 8 : 24);
   const waiting = !film?.failed && wanted != null && (film !== facadePose || wanted > 0) &&
     (drawn == null || Math.abs(wanted - drawn) > stride);
   if (waiting) {
@@ -1737,6 +1757,7 @@ function measure() {
   village.setRasterWidth(!packagedMedia && panoramaMaster === scrubPath('village','desktop')
     ? 3840 : Math.min(3840, Math.round(panoramaCover * devicePixelRatio)));
   const wallWidth = parseFloat(getComputedStyle(wall.canvas).width);
+  villageMotion?.setRasterWidth(village.rasterWidth);
   house.setRasterWidth(houseUsesRanges ? 3840 : Math.min(3840, Math.round(houseWidth * devicePixelRatio)));
   wall.setRasterWidth(Math.min(1536, Math.round(wallWidth * devicePixelRatio)));
   const atlasDensity = Math.min(3840 / Math.max(width,height), Math.sqrt(3840 * 2160 / (width * height)));
@@ -1784,7 +1805,7 @@ function measure() {
   wallEnd = wallFadeStart + .35;
   // A fast scroll still traverses the sweep of each filmed scene. Within the
   // plan rail the cards always follow the continuous page position directly.
-  pacedSections = [[1.82, 3.82, 2.2], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
+  pacedSections = [[1.82, 3.82, packagedMedia ? 2.2 : .62], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
     [13.86, 17.05, 1.65], [wallStart, wallEnd, 4]];
   // The scene may be display:none on a direct link. Measure its actual card
   // template once per viewport size, outside the animation loop.
@@ -2602,6 +2623,7 @@ async function warmOpening(onProgress) {
 function warmStory() {
   // Initialize the indexes immediately. A visible pose can use its own group
   // while the original film continues streaming into the repeat-visit cache.
+  village.loadOnline();
   house.loadOnline({seekKeys:true});
   facadePose.loadOnline({seekKeys:true});
   facadePreview.src = facadePoster;
@@ -2675,10 +2697,13 @@ function startPreloader() {
   const onlineExitMs = motion.matches ? 0 : 600;
   const onlineExitAt = startupOpenedAt + onlineOpeningWindow - onlineExitMs;
   if (!packagedMedia) {
-    const panoramaReady = village.loadOnline().then(() => village.primeOpening(earlyPanoramaOpening));
-    // Give the opening packets a head start. Other assets use the rest of the
-    // window even when a slow or missing panorama never becomes ready.
-    Promise.race([panoramaReady, new Promise(resolve => setTimeout(resolve, 750))]).then(warmStory, warmStory);
+    const openingBuffered = new Promise(resolve => {
+      villageMotion.loadOnline({firstPlayback:true, early:earlyPanoramaOpening, onDownloaded:resolve});
+    });
+    // Reserve the opening window for the first scroll. Start the rest of the
+    // story sooner when the complete motion track is already in memory.
+    if (location.hash && location.hash !== '#home') warmStory();
+    else Promise.race([openingBuffered, new Promise(resolve => setTimeout(resolve, 3200))]).then(warmStory);
   }
   if (!overlay.open) {
     // The HTML timeout can reveal the page before its deferred scripts arrive.

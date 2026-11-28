@@ -274,11 +274,13 @@ class ScrubFilm {
       schedule();
     });
   }
-  async preloadMovie({signal, progress = () => {}}) {
-    const response = await fetchFullFilm(this.remoteVideo, signal);
-    if (!response.ok) throw new Error('Unavailable film ' + this.remoteVideo);
-    const size = Number(response.headers.get('Content-Length'));
+  async preloadMovie({signal, progress = () => {}, firstPlayback, early}) {
+    const response = firstPlayback
+      ? await (early?.path === this.remoteVideo ? early.response : fetch(this.remoteVideo, {priority:'high', signal}))
+      : await fetchFullFilm(this.remoteVideo, signal);
+    if (!response?.ok) throw new Error('Unavailable film ' + this.remoteVideo);
     const minimum = this.starts.at(-1);
+    const size = Number(response.headers.get('Content-Length')) || (firstPlayback ? minimum : 0);
     if (!response.body || !size || response.headers.has('Content-Encoding')) {
       const blob = await readFilmBlob(response, progress, minimum);
       if (blob.size < minimum) throw new Error('Incomplete film');
@@ -289,6 +291,7 @@ class ScrubFilm {
     const download = {bytes:new Uint8Array(size), received:0};
     const reader = response.body.getReader();
     this.download = download;
+    let nextGroup = 0;
     try {
       for (;;) {
         const {done, value} = await reader.read();
@@ -296,6 +299,14 @@ class ScrubFilm {
         download.bytes.set(value, download.received);
         download.received += value.length;
         progress(download.received / size);
+        if (firstPlayback) {
+          const keys = this.meta.keys;
+          while (nextGroup < keys.length && download.received >= this.starts[keys[nextGroup + 1] ?? this.meta.sizes.length]) {
+            if (nextGroup === 0 && this.config && !this.wanted) this.decodeGroup(0);
+            nextGroup++;
+            schedule();
+          }
+        }
       }
       if (download.received !== size || size < this.starts.at(-1)) throw new Error('Incomplete film');
       this.bytes = download.bytes;
@@ -424,11 +435,13 @@ class ScrubFilm {
         if (online) this.blob = null;
       }
       this.config = config;
+      this.firstPlayback = preload?.firstPlayback;
       if (online && preload && !preload.blocking && !preload.rangeOnly) {
         if (preload.seekKeys) this.loadSeekKeys(m).catch(() => {});
         this.preloadMovie(preload).catch(() => {}).finally(() => {
           if (this.bytes) { this.releaseSeekDecoder(); this.seekPackets = null; }
           this.downloadFinished = true;
+          preload.onDownloaded?.();
           schedule();
         });
       }
@@ -539,40 +552,6 @@ class ScrubFilm {
     const data = await this.readGroup(begin, end, signal, false);
     if (data && !this.bytes) this.warmedRange = {begin, end, data};
   }
-  async primeOpening(early) {
-    if (!this.config || this.failed) return;
-    const count = Math.min(Math.round(this.fps), this.meta.sizes.length);
-    const base = this.starts[0], firstEnd = this.meta.keys[1] ?? count;
-    const data = {bytes:new Uint8Array(this.starts[count] - base), base};
-    let received = 0, end = 0, primed = false;
-    const useAvailable = chunk => {
-      data.bytes.set(chunk, received);
-      received += chunk.length;
-      while (end < count && this.starts[end + 1] - base <= received) end++;
-      this.warmedRange = {begin:0, end, data};
-      if (!primed && end >= firstEnd && this.config && !this.wanted) {
-        primed = true;
-        this.decodeGroup(0);
-      }
-    };
-    if (this.bytes) {
-      if (!this.wanted) this.decodeGroup(0);
-      return;
-    }
-    const path = this.path + '-opening.bin';
-    const response = await (early?.path === path ? early.response : fetch(path, {priority:'high'}));
-    if (!response?.ok) return;
-    if (!response.body) {
-      useAvailable(new Uint8Array(await response.arrayBuffer()));
-      return;
-    }
-    const reader = response.body.getReader();
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) return;
-      useAvailable(value);
-    }
-  }
   decodeGroup(index, speculative = false) {
     const m = this.meta;
     const group = m.keys.findLastIndex((k) => k <= index);
@@ -582,6 +561,9 @@ class ScrubFilm {
     const warm = this.warmedRange;
     const warmed = warm && begin >= warm.begin && end <= warm.end ? warm.data : null;
     const saved = this.groups?.get(begin) ?? warmed ?? streamed;
+    // The motion stream arrives in decode order. Don't duplicate its in-flight
+    // packets with per-GOP range requests on the same connection.
+    if (this.firstPlayback && !this.bytes && !saved && !this.downloadFinished) return;
     if (this.decoding != null) {
       const pending = this.groupRequest;
       const distantSeek = this.segmented && this.shown && Math.abs(begin - this.decoding) > 2 * (end - begin);
