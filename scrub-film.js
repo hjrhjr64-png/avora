@@ -167,8 +167,25 @@ class MatteCanvas {
   }
 }
 
+// Some hosts omit Content-Length. Keep the inactivity timer alive as bytes arrive.
+async function readFilmBlob(response, progress, expectedSize = 0) {
+  if (!response.body) return response.blob();
+  const total = Number(response.headers.get('Content-Length')) || expectedSize;
+  const reader = response.body.getReader();
+  const chunks = [];
+  let received = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.byteLength;
+    progress(total ? Math.min(received / total, .99) : 0);
+  }
+  return new Blob(chunks, {type:response.headers.get('Content-Type') || 'video/mp4'});
+}
+
 // Short, independently decodable groups allow a change of direction without
-// rewinding a playing movie. On the web, fetch those groups as they are needed.
+// rewinding a playing movie. Groups can be read from memory or requested by range.
 class ScrubFilm {
   constructor(
     canvas,
@@ -231,8 +248,12 @@ class ScrubFilm {
     const response = await fetch(this.remoteVideo, {signal});
     if (!response.ok) throw new Error('Unavailable film ' + this.remoteVideo);
     const size = Number(response.headers.get('Content-Length'));
+    const minimum = this.starts.at(-1);
     if (!response.body || !size || response.headers.has('Content-Encoding')) {
-      this.bytes = new Uint8Array(await response.arrayBuffer());
+      const blob = await readFilmBlob(response, progress, minimum);
+      if (blob.size < minimum) throw new Error('Incomplete film');
+      this.bytes = new Uint8Array(await blob.arrayBuffer());
+      this.groups.clear();
       return;
     }
     const download = {bytes:new Uint8Array(size), received:0};
@@ -272,12 +293,7 @@ class ScrubFilm {
     if (online) {
       this.remoteVideo = this.path + '.mp4';
       this.groups = new Map();
-      this.segmented = !!(online && m.segmented);
-
-      if (preload?.blocking) {
-        try { await this.preloadMovie(preload); }
-        catch { /* Keep range and still-image playback available after an interrupted download. */ }
-      }
+      this.segmented = !!m.segmented;
     }
     if (!online || preload?.blocking) await this.warmStills();
     try {
@@ -296,8 +312,12 @@ class ScrubFilm {
           this.path = nextCodec;
           return this.prepare(online, preload);
         }
-        throw new Error('native seek');
       }
+      if (preload?.blocking) {
+        try { await this.preloadMovie(preload); }
+        catch { /* Keep range and still-image playback available after an interrupted download. */ }
+      }
+      if (!support?.supported) throw new Error('native seek');
       if (this.blob) {
         this.bytes = new Uint8Array(await this.blob.arrayBuffer());
         if (online) this.blob = null;
@@ -351,7 +371,7 @@ class ScrubFilm {
     this.frames.clear();
   }
   warmExit() {
-    if (!this.segmented || !this.config || this.exitWarm) return;
+    if (this.bytes || !this.segmented || !this.config || this.exitWarm) return;
     const begin = this.meta.keys.at(-1);
     if (this.groups.has(begin)) return;
     this.exitWarm = {
