@@ -388,9 +388,11 @@ class ScrubFilm {
   }
   async prepare(online = false, preload) {
     const manifestPath = this.path + '.json';
+    const early = preload?.early;
+    const indexRequest = online && early?.path === this.path + '.mp4' ? early.index : null;
     const [blob, manifest] = await Promise.all([
       online ? null : cachedMedia(this.path + '.mp4'),
-      online ? fetch(manifestPath).then(response => {
+      online ? (indexRequest ? indexRequest.then(response => response?.ok ? response : fetch(manifestPath)) : fetch(manifestPath)).then(response => {
         if (!response.ok) throw new Error('Missing film index ' + manifestPath);
         return response;
       }) : cachedMedia(manifestPath)

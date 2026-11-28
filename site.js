@@ -485,6 +485,7 @@ const village = new ScrubFilm(villageCanvas,{path:panoramaMaster,
 // smaller one covers movement while the original master is still downloading.
 const villageMotion = packagedMedia ? null : new ScrubFilm(villageCanvas, {path:panoramaMaster + '-motion', fallback:false});
 let panoramaPlayer = village;
+let storyWarmed = false;
 function showVillage(pose, paint = true) {
   let player = village;
   if (villageMotion && !villageMotion.failed && (villageMotion.video || villageMotion.config) &&
@@ -2570,6 +2571,7 @@ setupPageScroll();
 render();
 
 function prepareOnlineMedia(t) {
+  if (t >= 3.56 && !storyWarmed) warmStory();
   // Loaded films keep compressed packets through section exits and reversals.
   // If the initial download was interrupted, their regular seek paths remain available.
   if (t >= 5.12 && t < 13.86 && house.shown) prepareFastMorph();
@@ -2621,6 +2623,8 @@ async function warmOpening(onProgress) {
 }
 
 function warmStory() {
+  if (storyWarmed) return;
+  storyWarmed = true;
   // Initialize the indexes immediately. A visible pose can use its own group
   // while the original film continues streaming into the repeat-visit cache.
   village.loadOnline();
@@ -2697,13 +2701,14 @@ function startPreloader() {
   const onlineExitMs = motion.matches ? 0 : 600;
   const onlineExitAt = startupOpenedAt + onlineOpeningWindow - onlineExitMs;
   if (!packagedMedia) {
-    const openingBuffered = new Promise(resolve => {
-      villageMotion.loadOnline({firstPlayback:true, early:earlyPanoramaOpening, onDownloaded:resolve});
-    });
-    // Reserve the opening window for the first scroll. Start the rest of the
-    // story sooner when the complete motion track is already in memory.
-    if (location.hash && location.hash !== '#home') warmStory();
-    else Promise.race([openingBuffered, new Promise(resolve => setTimeout(resolve, 3200))]).then(warmStory);
+    const fallback = setTimeout(warmStory, 15000);
+    function openingBuffered() {
+      clearTimeout(fallback);
+      warmStory();
+    }
+    villageMotion.loadOnline({firstPlayback:true, early:earlyPanoramaOpening, onDownloaded:openingBuffered})
+      .then(() => { if (!villageMotion.config) openingBuffered(); });
+    if (location.hash && location.hash !== '#home') openingBuffered();
   }
   if (!overlay.open) {
     // The HTML timeout can reveal the page before its deferred scripts arrive.

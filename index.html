@@ -34,7 +34,11 @@
       const desktopOpening = matchMedia('(min-width:1025px) and (pointer:fine)').matches;
       if (phoneOpening || desktopOpening) {
         const path = phoneOpening ? 'assets/film/panorama-phone-motion.mp4' : 'assets/scrub/village-desktop-motion.mp4';
-        earlyPanoramaOpening = {path, response:fetch(path, {priority:'high'}).catch(() => null)};
+        earlyPanoramaOpening = {
+          path,
+          index:fetch(path.replace(/\.mp4$/, '.json'), {priority:'high'}).catch(() => null),
+          response:fetch(path, {priority:'high'}).catch(() => null)
+        };
       }
     }
   </script>
@@ -42,9 +46,9 @@
   <script defer src="content.js"></script>
   <script defer src="smooth-corners.js"></script>
   <script defer src="frame-sequence.js"></script>
-  <script defer src="scrub-film.js?v=20261129-panorama-motion"></script>
+  <script defer src="scrub-film.js?v=20261129-panorama-priority"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261129-panorama-motion"></script>
+  <script defer src="site.js?v=20261129-panorama-priority"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">
