@@ -1586,7 +1586,7 @@ function renderEnquiry(t, filmPosition) {
   contactForm.inert = t < formArrival;
 }
 let lastStoryTick = 0;
-let stalledTurnSince = 0, lastTurnFrame;
+let stalledSince = 0, stalledFilm, previousPose;
 let pacedSections = [];
 function storyPosition(target, now) {
   const elapsed = Math.min(50, Math.max(0, now - lastStoryTick)) / 1000;
@@ -1594,19 +1594,21 @@ function storyPosition(target, now) {
   if (!openingRendered || focusOnArrival || motion.matches || target === current) return target;
   if (current >= firstPlan && current <= 13.86 && target >= firstPlan && target <= 13.86) return target;
   const direction = Math.sign(target - current);
-  if (current > 15.10 && current <= 17.05 && !facadePose.failed) {
-    const wanted = facadePose.wanted?.index;
-    const drawn = facadePose.shown?.index;
-    // With a cold range request, allow a wider stride through the same
-    // native track. Keep its destination stable until that group arrives.
-    const stride = facadePose.bytes ? 12 : 36;
-    const waiting = wanted > 0 && (drawn == null || Math.abs(wanted - drawn) > stride);
-    if (waiting) {
-      if (!stalledTurnSince || drawn !== lastTurnFrame) stalledTurnSince = now;
-      lastTurnFrame = drawn;
-      if (now - stalledTurnSince < 5000) return current;
-    } else stalledTurnSince = 0;
-  } else stalledTurnSince = 0;
+  // Let a cold decoder paint intermediate angles before advancing the scene
+  // past them. Reduced motion and chapter links bypass this visual clock.
+  const film = current >= 5.23 && current <= 6.8 ? house
+    : current > 15.10 && current <= 17.05 ? facadePose
+    : current >= 1.82 && current <= 3.74 ? village : null;
+  const wanted = film?.wanted?.index, drawn = film?.shown?.index;
+  const stride = film === facadePose ? (film.bytes ? 12 : 36) : (film?.bytes ? 8 : 24);
+  const waiting = !film?.failed && wanted != null && (film !== facadePose || wanted > 0) &&
+    (drawn == null || Math.abs(wanted - drawn) > stride);
+  if (waiting) {
+    if (!stalledSince || stalledFilm !== film || previousPose !== drawn) stalledSince = now;
+    stalledFilm = film;
+    previousPose = drawn;
+    if (now - stalledSince < 5000) return current;
+  } else stalledSince = 0;
 
   for (let n = 0; n < pacedSections.length; n++) {
     const [start, end, rate] = pacedSections[direction > 0 ? n : pacedSections.length - 1 - n];

@@ -308,15 +308,31 @@ class ScrubFilm {
     const indices = manifest.keys.filter((_, i) => i % 3 === 0 || i === manifest.keys.length - 1);
     const response = await fetch(this.path + '-keys.bin', {priority:'high'});
     if (!response.ok) return;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (this.bytes || bytes.length !== indices.reduce((sum, i) => sum + manifest.sizes[i], 0)) return;
-    let offset = 0;
-    this.seekPackets = new Map();
-    for (const i of indices) {
-      this.seekPackets.set(i, bytes.subarray(offset, offset + manifest.sizes[i]));
-      offset += manifest.sizes[i];
+    // The first orbit pose can be used as soon as its packet arrives.
+    const packets = this.seekPackets = new Map();
+    const bytes = new Uint8Array(indices.reduce((sum, i) => sum + manifest.sizes[i], 0));
+    let received = 0, offset = 0, next = 0;
+    const accept = chunk => {
+      bytes.set(chunk, received);
+      received += chunk.length;
+      const previous = next;
+      while (next < indices.length) {
+        const i = indices[next], end = offset + manifest.sizes[i];
+        if (end > received) break;
+        packets.set(i, bytes.subarray(offset, end));
+        offset = end;
+        next++;
+      }
+      if (next !== previous) schedule();
+    };
+    if (!response.body) { accept(new Uint8Array(await response.arrayBuffer())); return; }
+    const reader = response.body.getReader();
+    for (;;) {
+      if (this.bytes) { await reader.cancel(); return; }
+      const {done, value} = await reader.read();
+      if (done) return;
+      accept(value);
     }
-    schedule();
   }
   paintSeekKey(folder, index, count) {
     if (!this.seekPackets || !this.config) return;
