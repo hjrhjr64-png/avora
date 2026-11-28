@@ -494,10 +494,13 @@ const orbitFolder = models + 'orbit';
 const morphFolder = models + 'morph';
 const morphStart = 150, morphMiddle = 330, morphEnd = 510;
 const nativeHouse = !packagedMedia;
-const houseUsesRanges = nativeHouse && highDensity && !tabletHouse;
+// The full 4K master also serves desktop displays at DPR 1.
+const desktopMaster = !compactMedia && !tabletHouse && !landscapePlans.matches && !adaptiveLayout.matches;
+const onlineDetail = desktopMaster ? 'retina' : detailProfile;
+const houseUsesRanges = nativeHouse && onlineDetail === 'retina' && !tabletHouse;
 const houseCanvas = $('#house-sequence');
 const house = new ScrubFilm(houseCanvas,{
-  path:scrubPath(nativeHouse ? 'house-dense' : 'house',tabletHouse ? 'tablet' : detailProfile), matte:'below',
+  path:scrubPath(nativeHouse ? 'house-dense' : 'house',tabletHouse ? 'tablet' : nativeHouse ? onlineDetail : detailProfile), matte:'below',
   codecFallbacks:houseUsesRanges ? [scrubPath('house-dense','hevc'), scrubPath('house-dense','compatible')] : undefined,
   offset:folder => folder === morphFolder ? morphStart : 0,
   fallback:packagedMedia ? {asset:(folder,index) => {
@@ -509,9 +512,9 @@ const field = $('.facade-field');
 const facadeCanvas = $('.facade-turn');
 const facadePreview = new Image();
 let facadeLayout, maskClipPosition;
-const facadeUsesRanges = !packagedMedia && highDensity;
+const facadeUsesRanges = !packagedMedia && onlineDetail === 'retina';
 const facadePose = new ScrubFilm(facadeCanvas,{
-  path:scrubPath(packagedMedia ? 'facades' : 'facades-dense',detailProfile), draw:drawFacade,
+  path:scrubPath(packagedMedia ? 'facades' : 'facades-dense',packagedMedia ? detailProfile : onlineDetail), draw:drawFacade,
   fallback:packagedMedia ? {asset:(folder,index) => interleavedAsset(folder,index,facadeSamples),
     companionAsset:(_,index) => sequenceAsset(models+'facade-center',index)} : false
 });
@@ -1030,6 +1033,17 @@ function renderPlanRail(t) {
   }
   plansOpen = open;
 }
+let fastMorph;
+const seekStride = 6;
+function prepareFastMorph() {
+  if (fastMorph || !houseUsesRanges || !house.config || !house.meta?.segmented || motion.matches) return;
+  const profile = house.path.endsWith('-hevc') ? 'hevc' : 'retina';
+  fastMorph = new ScrubFilm(houseCanvas, {path:scrubPath('morph-seek', profile), matte:'below', fallback:false});
+  // Decode only the requested GOP. The small compressed film stays available
+  // in both directions without retaining a whole sequence of decoded frames.
+  fastMorph.loadOnline({blocking:true});
+}
+let crossingMorph = false;
 let lastMorphPaint = 0;
 function showHousePose(target) {
   const painted = house.shown?.index;
@@ -1047,6 +1061,30 @@ function showHousePose(target) {
       pose = painted + clamp(distance, -budget, budget);
     }
   }
+  if (painted >= morphStart && target >= morphStart && !motion.matches && !focusOnArrival &&
+      fastMorph?.config && fastMorph.bytes) {
+    const delta = target - painted;
+    if (Math.abs(delta) >= 24) crossingMorph = true;
+    const grid = (painted - morphStart) / seekStride;
+    const sample = delta > 0 ? Math.floor(grid) + 1 : Math.ceil(grid) - 1;
+    const sourceIndex = morphStart + sample * seekStride;
+    if (crossingMorph && delta && Math.abs(sourceIndex - painted) <= Math.abs(delta)) {
+      // These positions come from the same Blender PNGs at their native size.
+      // Fine movements and off-grid destinations use the full 511-pose track.
+      fastMorph.set(morphFolder, sample + 1, fastMorph.meta.sizes.length, false);
+      const frame = fastMorph.frames.get(sample);
+      house.used = true;
+      if (frame) {
+        if (now - lastMorphPaint >= 1000 / 36) {
+          house.paint(frame, morphFolder, sourceIndex);
+          lastMorphPaint = now;
+        }
+        schedule();
+      }
+      return;
+    }
+  }
+  crossingMorph = false;
   if (pose < morphStart) house.set(orbitFolder, pose, morphStart);
   else house.set(morphFolder, pose - morphStart + 1, sampleFrame(181));
 
@@ -1565,6 +1603,7 @@ function render() {
   construction(current);
   frameSequences.forEach(sequence => sequence.endRender());
   openingVillage?.endRender();
+  fastMorph?.endRender();
   if (focusOnArrival && Math.abs(focusOnArrival.getBoundingClientRect().top) <= 2) {
     const target = focusOnArrival;
     focusOnArrival = null;
@@ -1634,9 +1673,10 @@ function measure() {
   openingVillage?.setRasterWidth(960);
   village.setRasterWidth(Math.min(3840, Math.round(panoramaCover * devicePixelRatio)));
   const wallWidth = parseFloat(getComputedStyle(wall.canvas).width);
-  house.setRasterWidth(Math.min(3840, Math.round(houseWidth * devicePixelRatio)));
+  house.setRasterWidth(houseUsesRanges ? 3840 : Math.min(3840, Math.round(houseWidth * devicePixelRatio)));
   wall.setRasterWidth(Math.min(1536, Math.round(wallWidth * devicePixelRatio)));
-  const density = Math.min(devicePixelRatio, Math.sqrt(3840 * 2160 / (width * height)));
+  const atlasDensity = Math.min(3840 / Math.max(width,height), Math.sqrt(3840 * 2160 / (width * height)));
+  const density = facadeUsesRanges ? atlasDensity : Math.min(devicePixelRatio, atlasDensity);
   facadeCanvas.width = Math.round(width * density);
   facadeCanvas.height = Math.round(height * density);
   facadeCanvas.getContext('2d')?.setTransform(facadeCanvas.width / width, 0, 0, facadeCanvas.height / height, 0, 0);
@@ -2414,22 +2454,27 @@ if (location.hash && document.getElementById(location.hash.slice(1))) document.g
 setupPageScroll();
 render();
 
+let panoramaDownload;
 function prepareOnlineMedia(t) {
+  if (t >= 4.25) panoramaDownload?.abort();
   if (t < 6.2) {
-    if (openingVillage && !openingVillage.loading) openingVillage.loadOnline({blocking:true});
+    if (t < 4.25 && openingVillage && !openingVillage.loading) openingVillage.loadOnline({blocking:true});
     const openingReady = !openingVillage || openingVillage.meta || openingVillage.failed;
     if (openingReady && touchViewport.matches && !house.loading)
       house.loadOnline({streamOnApproach:true, rangeOnly:houseUsesRanges});
-    if (!village.loading && openingReady && (!touchViewport.matches || house.bytes || house.video ||
-        house.failed || house.downloadFinished || (houseUsesRanges && house.meta)))
-      village.loadOnline({blocking:true});
+    if (t > .25 && t < 4.25 && !village.loading && openingReady && (!touchViewport.matches || house.bytes || house.video ||
+        house.failed || house.downloadFinished || (houseUsesRanges && house.meta))) {
+      panoramaDownload = new AbortController();
+      village.loadOnline({blocking:true, signal:panoramaDownload.signal});
+    }
   }
   if (t > .18 && t < 6.2 && !scenes.panorama.style.getPropertyValue('--panorama-poster')) {
     if (adaptiveLayout.matches) loadImage($('.village-still img'));
     scenes.panorama.style.setProperty('--panorama-poster', `url("${villagePoster}")`);
   }
-  if (!house.loading && t > (touchViewport.matches ? .18 : 3.2) && t < 18.15)
+  if (!house.loading && t > (touchViewport.matches ? .18 : 2.65) && t < 18.15)
     house.loadOnline({streamOnApproach:touchViewport.matches, rangeOnly:houseUsesRanges});
+  if (t >= 5.12 && t < 13.86 && house.shown) prepareFastMorph();
   if (t > 10.8 && t < 19.05) {
     if (adaptiveLayout.matches && !facadePreview.src) {
       facadePreview.onload = schedule;
@@ -2487,7 +2532,7 @@ async function warmOpening(onProgress, signal) {
   images.forEach(loadImage);
   if (t >= filmArrival) forestFilm.poster = contactPoster;
   const work = Promise.allSettled([...images.map(image => image.decode()), ...openingFonts()]);
-  const film = t < 4.25 ? openingVillage : t < 13.86 ? house : t < 16.85 ? facadePose : null;
+  const film = t < 1.7 ? null : t < 4.25 ? openingVillage : t < 13.86 ? house : t < interiorArrival ? facadePose : null;
   const wallEntry = t >= wallStart && t < wallFirstArrival;
   const wallTitle = t >= wallTitleStop - .02 && t < wallStart;
   let wallMedia;
@@ -2506,8 +2551,7 @@ async function warmOpening(onProgress, signal) {
   } else if (t >= wallFirstArrival && t < wallEnd) {
     wallMedia = wall.loadOnline({rangeOnly:true});
   }
-  // The opening film must already be local when the first scroll arrives.
-  // Farther scenes fetch on approach and do not compete for startup bandwidth.
+  // On the home screen the hero image and fonts are the only visible media.
   let imageProgress = 0, filmProgress = film || wallMedia ? 0 : 1;
   const update = () => onProgress(.15 * imageProgress + .85 * filmProgress);
   const rangeOnly = (film === house && houseUsesRanges) || (film === facadePose && facadeUsesRanges);
@@ -2517,7 +2561,7 @@ async function warmOpening(onProgress, signal) {
       progress:fraction => { filmProgress = fraction; update(); }}))
       ?.finally(() => { filmProgress = 1; update(); })
   ]);
-  if (film && !signal.aborted && film.bytes && film.config) film.decodeGroup(0);
+  if (film === openingVillage && film?.bytes && film.config && !signal.aborted) film.decodeGroup(0);
 }
 
 async function warmMedia(onProgress, signal) {
@@ -2595,7 +2639,7 @@ function startPreloader() {
   const timeout = new Promise(resolve => {
     resetDeadline = () => {
       clearTimeout(deadline);
-      deadline = setTimeout(() => { controller.abort(); resolve(); }, 90000);
+      deadline = setTimeout(() => { controller.abort(); resolve(); }, packagedMedia ? 90000 : 8000);
     };
     resetDeadline();
   });
@@ -2620,7 +2664,7 @@ function startPreloader() {
 
   function update(now) {
     if (!overlay.open) return;
-    displayed = Math.min(ready, displayed + (motion.matches ? 100 : (now - previous) / 8));
+    displayed = Math.min(ready, displayed + (motion.matches ? 100 : (now - previous) / (packagedMedia ? 8 : 3)));
     previous = now;
     const value = Math.floor(displayed);
     if (value !== lastValue) {
@@ -2629,7 +2673,8 @@ function startPreloader() {
       lastValue = value;
     }
     if (value < 100) requestAnimationFrame(update);
-    else setTimeout(depart, motion.matches ? 0 : 160);
+    else if (motion.matches || !packagedMedia) depart();
+    else setTimeout(depart, 160);
   }
   function depart() {
     if (!overlay.open) return;
@@ -2642,7 +2687,7 @@ function startPreloader() {
       offset, transform:'scale(' + Math.pow(zoom, offset) + ')'
     }));
     const easing = getComputedStyle(mark).getPropertyValue('--surface-ease').trim();
-    const exit = mark.animate(frames, {duration:920,easing,fill:'forwards'});
+    const exit = mark.animate(frames, {duration:packagedMedia ? 920 : 600,easing,fill:'forwards'});
     exit.finished.then(() => overlay.close(), () => overlay.close());
   }
   requestAnimationFrame(update);

@@ -272,6 +272,8 @@ class ScrubFilm {
     if (online) {
       this.remoteVideo = this.path + '.mp4';
       this.groups = new Map();
+      this.segmented = !!(online && m.segmented);
+
       if (preload?.blocking) {
         try { await this.preloadMovie(preload); }
         catch { /* Keep range and still-image playback available after an interrupted download. */ }
@@ -350,6 +352,21 @@ class ScrubFilm {
   }
   async readGroup(begin, end, signal, cache = true) {
     const start = this.starts[begin], limit = this.starts[end];
+    // Static GOPs are independently cacheable on Pages. Their bytes are the
+    // original MP4 packets; if a segment is missing, read the same MP4 range.
+    if (cache && this.segmented) {
+      try {
+        const part = await fetch(this.path + '-gop/' + begin + '.bin', {signal});
+        if (part.ok) {
+          const bytes = new Uint8Array(await part.arrayBuffer());
+          if (bytes.length === limit - start) {
+            const data = {bytes, base:start};
+            this.groups.set(begin, data);
+            return data;
+          }
+        }
+      } catch (error) { if (signal?.aborted) throw error; }
+    }
     const response = await fetch(this.remoteVideo, {signal, headers:{Range:`bytes=${start}-${limit - 1}`}});
     if (!response.ok) throw new Error('Unavailable film group ' + this.remoteVideo);
     if (!cache && response.status === 200) {
@@ -368,7 +385,7 @@ class ScrubFilm {
     const data = {bytes, base:start};
     if (cache) {
       this.groups.set(begin, data);
-      if (this.groups.size > 8) this.groups.delete(this.groups.keys().next().value);
+      if (!this.segmented && this.groups.size > 8) this.groups.delete(this.groups.keys().next().value);
     }
     return data;
   }
