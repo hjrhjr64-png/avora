@@ -531,29 +531,47 @@ class ScrubFilm {
     }
     return data;
   }
-  async warmRange(first, last, signal, priority = 'auto') {
+  async warmRange(first, last, signal) {
     if (!this.config || this.bytes || this.failed) return;
     const {keys, sizes} = this.meta;
     const begin = keys.findLast(key => key <= first);
     const end = keys.find(key => key > last) ?? sizes.length;
-    const data = await this.readGroup(begin, end, signal, false, priority);
+    const data = await this.readGroup(begin, end, signal, false);
     if (data && !this.bytes) this.warmedRange = {begin, end, data};
   }
-  async primeOpening() {
-    if (!this.config || this.failed) return; // Native playback preloads its own video.
-    const firstEnd = this.meta.keys[1] ?? this.meta.sizes.length;
-    const warmFirst = async () => {
-      if (!this.bytes && !this.groups.has(0)) {
-        const data = await this.readGroup(0, firstEnd, undefined, false, 'high');
-        if (!data) return;
-        if (!this.bytes) this.groups.set(0, data);
+  async primeOpening(early) {
+    if (!this.config || this.failed) return;
+    const count = Math.min(Math.round(this.fps), this.meta.sizes.length);
+    const base = this.starts[0], firstEnd = this.meta.keys[1] ?? count;
+    const data = {bytes:new Uint8Array(this.starts[count] - base), base};
+    let received = 0, end = 0, primed = false;
+    const useAvailable = chunk => {
+      data.bytes.set(chunk, received);
+      received += chunk.length;
+      while (end < count && this.starts[end + 1] - base <= received) end++;
+      this.warmedRange = {begin:0, end, data};
+      if (!primed && end >= firstEnd && this.config && !this.wanted) {
+        primed = true;
+        this.decodeGroup(0);
       }
-      if (this.config && !this.wanted && !this.frames.has(0)) this.decodeGroup(0);
     };
-    // Make frame zero usable as soon as its group arrives. The following
-    // groups stay compressed until the visitor actually moves the panorama.
-    const last = Math.min(Math.round(this.fps), this.meta.sizes.length) - 1;
-    await Promise.allSettled([warmFirst(), firstEnd <= last && this.warmRange(firstEnd, last, undefined, 'high')]);
+    if (this.bytes) {
+      if (!this.wanted) this.decodeGroup(0);
+      return;
+    }
+    const path = this.path + '-opening.bin';
+    const response = await (early?.path === path ? early.response : fetch(path, {priority:'high'}));
+    if (!response?.ok) return;
+    if (!response.body) {
+      useAvailable(new Uint8Array(await response.arrayBuffer()));
+      return;
+    }
+    const reader = response.body.getReader();
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) return;
+      useAvailable(value);
+    }
   }
   decodeGroup(index, speculative = false) {
     const m = this.meta;

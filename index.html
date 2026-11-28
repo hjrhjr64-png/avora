@@ -26,13 +26,25 @@
   <link rel="icon" href="assets/design/letter-3.svg">
   <link rel="preload" href="assets/models/hero-front-native.webp" as="image" fetchpriority="high">
   <link rel="preload" href="assets/fonts/archivo-500.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    // Start the commonly selected panorama prefix before the deferred viewer boots.
+    let earlyPanoramaOpening;
+    if (location.protocol.startsWith('http') && !window.avoraPackagedMedia) {
+      const phoneOpening = matchMedia('(max-width:600px) and (orientation:portrait)').matches;
+      const desktopOpening = matchMedia('(min-width:1025px) and (pointer:fine)').matches;
+      if (phoneOpening || desktopOpening) {
+        const path = phoneOpening ? 'assets/film/panorama-phone-opening.bin' : 'assets/scrub/village-desktop-opening.bin';
+        earlyPanoramaOpening = {path, response:fetch(path, {priority:'high'}).catch(() => null)};
+      }
+    }
+  </script>
   <link rel="stylesheet" href="styles.css?v=20261129-turn-keys">
   <script defer src="content.js"></script>
   <script defer src="smooth-corners.js"></script>
   <script defer src="frame-sequence.js"></script>
-  <script defer src="scrub-film.js?v=20261129-opening-window"></script>
+  <script defer src="scrub-film.js?v=20261129-panorama-prefix"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261129-opening-window"></script>
+  <script defer src="site.js?v=20261129-panorama-prefix"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">

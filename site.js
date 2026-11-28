@@ -2675,7 +2675,7 @@ function startPreloader() {
   const onlineExitMs = motion.matches ? 0 : 600;
   const onlineExitAt = startupOpenedAt + onlineOpeningWindow - onlineExitMs;
   if (!packagedMedia) {
-    const panoramaReady = village.loadOnline().then(() => village.primeOpening());
+    const panoramaReady = village.loadOnline().then(() => village.primeOpening(earlyPanoramaOpening));
     // Give the opening packets a head start. Other assets use the rest of the
     // window even when a slow or missing panorama never becomes ready.
     Promise.race([panoramaReady, new Promise(resolve => setTimeout(resolve, 750))]).then(warmStory, warmStory);
