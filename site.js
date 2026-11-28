@@ -2044,7 +2044,7 @@ window.addEventListener('keydown', event => {
       !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) return;
   const direction = {ArrowUp:-1, PageUp:-1, ArrowDown:1, PageDown:1, ' ':event.shiftKey ? -1 : 1}[event.key];
   if (direction && !loadingMedia && !textRevealOverlay.open && !menu.open && !enquiryDialog.open &&
-      !event.target.closest?.('button, a, [role="slider"]')) {
+      !event.target.closest?.('button, a, [role="slider"]:not(#plans-cards)')) {
     const y = selectedSlide ? slideY(selectedSlide.gallery, selectedSlide.slide) : scrollY;
     const next = galleryStep(y, direction);
     if (next) {
@@ -2095,7 +2095,7 @@ window.addEventListener('touchstart', event => {
   if (!slideInFlight()) resetScrollInput();
   finger = null;
   if (event.touches.length !== 1 || !event.target.closest?.('.viewport') ||
-      event.target.closest?.('a, button, [role="slider"]')) return;
+      event.target.closest?.('a, button, [role="slider"]:not(#plans-cards)')) return;
   const interior = scenes.interiors.classList.contains('live');
   const inGallery = scrollGalleries.some(g => scrollY >= slideY(g, 0) && scrollY <= slideY(g, g.last));
   if (!interior && !inGallery) return;
