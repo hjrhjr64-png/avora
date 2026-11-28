@@ -350,13 +350,22 @@ class ScrubFilm {
     for (const frame of this.frames.values()) frame.close();
     this.frames.clear();
   }
-  async readGroup(begin, end, signal, cache = true) {
+  warmExit() {
+    if (!this.segmented || !this.config || this.exitWarm) return;
+    const begin = this.meta.keys.at(-1);
+    if (this.groups.has(begin)) return;
+    this.exitWarm = {
+      begin,
+      data:this.readGroup(begin, this.meta.sizes.length, undefined, true, 'low').catch(() => null)
+    };
+  }
+  async readGroup(begin, end, signal, cache = true, priority = 'auto') {
     const start = this.starts[begin], limit = this.starts[end];
     // Static GOPs are independently cacheable on Pages. Their bytes are the
     // original MP4 packets; if a segment is missing, read the same MP4 range.
     if (cache && this.segmented) {
       try {
-        const part = await fetch(this.path + '-gop/' + begin + '.bin', {signal});
+        const part = await fetch(this.path + '-gop/' + begin + '.bin', {signal, priority});
         if (part.ok) {
           const bytes = new Uint8Array(await part.arrayBuffer());
           if (bytes.length === limit - start) {
@@ -367,7 +376,7 @@ class ScrubFilm {
         }
       } catch (error) { if (signal?.aborted) throw error; }
     }
-    const response = await fetch(this.remoteVideo, {signal, headers:{Range:`bytes=${start}-${limit - 1}`}});
+    const response = await fetch(this.remoteVideo, {signal, priority, headers:{Range:`bytes=${start}-${limit - 1}`}});
     if (!response.ok) throw new Error('Unavailable film group ' + this.remoteVideo);
     if (!cache && response.status === 200) {
       await response.body?.cancel();
@@ -408,7 +417,9 @@ class ScrubFilm {
     const saved = this.groups?.get(begin) ?? warmed ?? streamed;
     if (this.decoding != null) {
       const pending = this.groupRequest;
-      if (speculative || this.decoding === begin || !pending || (!this.bytes && !saved && !pending.speculative)) return;
+      const distantSeek = this.segmented && this.shown && Math.abs(begin - this.decoding) > 2 * (end - begin);
+      if (speculative || this.decoding === begin || !pending ||
+          (!this.bytes && !saved && !pending.speculative && !distantSeek)) return;
       // A requested pose takes precedence over a neighbour being warmed. A
       // return to an already buffered group can also interrupt a network wait.
       pending.controller.abort();
@@ -463,7 +474,9 @@ class ScrubFilm {
     } else {
       const pending = {controller:new AbortController(), speculative};
       this.groupRequest = pending;
-      this.readGroup(begin, end, pending.controller.signal).then(data => {
+      const read = () => this.readGroup(begin, end, pending.controller.signal, true, speculative ? 'low' : 'auto');
+      const request = this.exitWarm?.begin === begin ? this.exitWarm.data.then(data => data ?? read()) : read();
+      request.then(data => {
         if (this.groupRequest !== pending) return;
         this.groupRequest = null;
         return feed(data);

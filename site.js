@@ -2476,6 +2476,8 @@ function prepareOnlineMedia(t) {
     house.loadOnline({streamOnApproach:touchViewport.matches, rangeOnly:houseUsesRanges});
   if (t >= 5.12 && t < 13.86 && house.shown) prepareFastMorph();
   if (t > 10.8 && t < 19.05) {
+    // A large gesture can traverse the entire turn before its first GOP paints.
+    if (t > 12.6) facadePose.warmExit();
     if (adaptiveLayout.matches && !facadePreview.src) {
       facadePreview.onload = schedule;
       facadePreview.src = facadePoster;
