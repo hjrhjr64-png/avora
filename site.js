@@ -380,6 +380,7 @@ function loadImage(img) {
 }
 function loadCard(card) { card.querySelectorAll('[data-src]').forEach(loadImage); }
 
+let steppingGallery = null;
 function zoomGallery(images, copy, onChange) {
   const timing = {duration:800, easing:'ease-in-out'};
   let active = -1, target = -1, incoming, photoAnimation, copyAnimation, frame, generation = 0;
@@ -401,8 +402,14 @@ function zoomGallery(images, copy, onChange) {
     copyAnimation?.cancel();
     incoming = photoAnimation = copyAnimation = null;
   }
-  function set(index, animate) {
+  function set(index, animate, sequential) {
     animate = animate && !motion.matches;
+    // Rapid, distinct gestures can put scroll position several slides ahead.
+    // Finish the visible transition and then take the next adjacent step.
+    if (sequential && animate && active >= 0) {
+      if (target >= 0) return;
+      index = active + Math.sign(index - active);
+    }
     if (animate && index === target) return;
     if (target < 0 && index === active) return;
     cancel();
@@ -432,7 +439,10 @@ function zoomGallery(images, copy, onChange) {
           copyAnimation = null;
           commit(index, true);
         }
-        if (photoAnimation.playState === 'finished') cancel();
+        if (photoAnimation.playState === 'finished') {
+          cancel();
+          schedule();
+        }
         else frame = requestAnimationFrame(synchronize);
       }
       frame = requestAnimationFrame(synchronize);
@@ -823,6 +833,7 @@ function houseTransform(scale, y) {
   return 'translate3d(' + (width - 1920 * scale) / 2 + 'px,' + y + 'px,0) scale(' + scale + ')';
 }
 let openingHouseAnimation;
+let openingRewinding = false;
 const phoneCopyCenter = () => height * .445 + 8.92 * width / 390;
 const copyTravel = () => clamp(width * .036, 28, 78);
 const copyTransform = center => 'translate3d(-50%,calc(' + center + 'px - 50%),0)';
@@ -832,7 +843,7 @@ function measureOpeningMotion() {
   openingCopyAnimations = [];
   openingHouseAnimation?.cancel();
   openingHouseAnimation = null;
-  if (!touchViewport.matches || motion.matches ||
+  if (openingRewinding || !touchViewport.matches || motion.matches ||
       !window.ScrollTimeline || !CSS.supports('animation-range', '0px 300px')) return;
   const timeline = new ScrollTimeline({source:document.scrollingElement});
   if (!adaptiveLayout.matches) return;
@@ -852,6 +863,15 @@ function measureOpeningMotion() {
 }
 function heroAndVillage(t, openingHeaderBottom) {
   const panoramaStart = 1.7, frontMatch = 1.82, exitStart = 3.82, exitEnd = exitStart + overlapSpan;
+  // On touch the forward animation uses the compositor scroll timeline. A fast
+  // rewind must instead follow the visible house while physical scroll is ahead.
+  if (adaptiveLayout.matches && touchViewport.matches) {
+    const rewinding = !motion.matches && t <= frontMatch && timeAt(scrollY) < t - .002;
+    if (rewinding !== openingRewinding) {
+      openingRewinding = rewinding;
+      measureOpeningMotion();
+    }
+  }
   if (t >= 2.1) scenes.hero.classList.remove('first-visit');
   if (t > .25 && t < panoramaStart) showVillage(1,false);
   if (t >= exitEnd && t < 5.12) showVillage(121,false);
@@ -1393,7 +1413,7 @@ function interior(t) {
   scenes.interiors.style.transform = 'translate3d(' + (1 - enter) * 100 + '%, ' + -exit * 101 + '%, 0)';
   scenes.interiors.style.opacity = motion.matches ? 1 : referenceFade(exit);
   const copyVisible = !textRevealOverlay.open && entrance >= (motion.matches ? .5 : .67);
-  interiorZoom.set(interiorGallery.at(t), copyVisible);
+  interiorZoom.set(interiorGallery.at(t), copyVisible, steppingGallery === interiorGallery);
   interiorCopy.style.visibility = copyVisible ? 'visible' : 'hidden';
   if (copyVisible && !interiorCopyShown) revealCardLines(interiorTextFields);
   interiorCopyShown = copyVisible;
@@ -1562,7 +1582,7 @@ function construction(t) {
     buildCard.style.setProperty('--card-overlap', 1 - cardReveal);
     buildCard.inert = entrance < .98 || t > filmArrival;
     const copyVisible = !textRevealOverlay.open && entrance >= .35 && t < formArrival;
-    buildZoom.set(buildAt(t), copyVisible);
+    buildZoom.set(buildAt(t), copyVisible, steppingGallery === buildGallery);
     buildCopy.style.visibility = copyVisible ? 'visible' : 'hidden';
     if (copyVisible && !buildCopyShown) revealCardLines(buildTextFields);
     buildCopyShown = copyVisible;
@@ -1610,6 +1630,9 @@ function storyPosition(target, now) {
     if (now - stalledSince < 5000) return current;
   } else stalledSince = 0;
 
+  if (direction < 0 && current <= 1.82 && target < 1.82) {
+    return Math.max(target, current - elapsed * 1.9);
+  }
   for (let n = 0; n < pacedSections.length; n++) {
     const [start, end, rate] = pacedSections[direction > 0 ? n : pacedSections.length - 1 - n];
     if (direction > 0 && current < end && target > start)
@@ -1968,11 +1991,22 @@ const buildGallery = {time:buildTime, at:buildAt, last:buildLast};
 const scrollGalleries = [interiorGallery, buildGallery];
 const slideY = (gallery, index) => Math.round(scrollAt(gallery.time(index)));
 
+// The first photo is already readable just before its authored stop. A new
+// gesture here should reveal photo two instead of reselecting the first.
+function readingGallery(gallery, y) {
+  const start = gallery === interiorGallery ? interiorArrival : buildStart - .1;
+  return y >= Math.round(scrollAt(start)) && y <= slideY(gallery, gallery.last);
+}
+
 function galleryStep(y, delta) {
   const direction = Math.sign(delta);
   if (!direction) return null;
-  for (const gallery of scrollGalleries) {
+  // Visit galleries in travel order so a long upward impulse inside
+  // construction cannot select the earlier interior gallery.
+  const ordered = direction > 0 ? scrollGalleries : [buildGallery, interiorGallery];
+  for (const gallery of ordered) {
     const first = slideY(gallery, 0), last = slideY(gallery, gallery.last);
+    if (direction > 0 && y < first && readingGallery(gallery, y)) return {gallery, slide:1};
     if (y < first && y + delta >= first) return {gallery, slide:0};
     if (y > last && y + delta <= last) return {gallery, slide:gallery.last};
     if (y < first || y > last) continue;
@@ -1982,14 +2016,14 @@ function galleryStep(y, delta) {
   return null;
 }
 
-function selectGallery(gallery, index) {
+function selectGallery(gallery, index, sequential = false) {
   resetScrollInput();
+  steppingGallery = sequential ? gallery : null;
   const slide = clamp(index, 0, gallery.last);
   const target = slideY(gallery, slide);
   // Park the page at the requested stop. The photo track finishes its own
   // transition even if native scrolling, a tap or another gesture intervenes.
-  const inGallery = scrollGalleries.includes(gallery) &&
-    scrollY >= slideY(gallery, 0) && scrollY <= slideY(gallery, gallery.last);
+  const inGallery = scrollGalleries.includes(gallery) && readingGallery(gallery, scrollY);
   if (inGallery || !pageScroll || Math.abs(target - window.scrollY) < 1) {
     seekPage(target);
     schedule();
@@ -2006,6 +2040,7 @@ function selectGallery(gallery, index) {
 
 let finger = null;
 function resetScrollInput() {
+  steppingGallery = null;
   finger = null;
   wheelStroke = null;
   cancelPageScroll();
@@ -2020,20 +2055,29 @@ window.addEventListener('wheel', event => {
       event.target.closest?.('dialog, input, textarea, select, [contenteditable]')) return;
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
   const now = performance.now();
-  // A wheel gesture includes its inertial tail. Only a pause or a reversal
-  // starts another slide, regardless of the size of the individual deltas.
-  if (wheelStroke && now - wheelStroke.last < 180 && Math.sign(delta) === wheelStroke.direction) {
-    wheelStroke.last = now;
-    event.preventDefault();
-    return;
+  const amount = Math.abs(delta);
+  if (wheelStroke && Math.sign(delta) === wheelStroke.direction) {
+    const gap = now - wheelStroke.last;
+    // Recognize a fresh impulse after the previous flick decayed, or a
+    // separate wheel notch after a brief pause. Ignore the same flick's tail.
+    const renewed = wheelStroke.decayed && amount >= Math.max(8, wheelStroke.amount * 2.5);
+    const separate = gap >= 90 && amount >= wheelStroke.amount * .85;
+    if (gap < 180 && !renewed && !separate) {
+      wheelStroke.peak = Math.max(wheelStroke.peak, amount);
+      wheelStroke.decayed ||= amount < wheelStroke.peak * .4;
+      wheelStroke.amount = amount;
+      wheelStroke.last = now;
+      event.preventDefault();
+      return;
+    }
   }
   const y = selectedSlide ? slideY(selectedSlide.gallery, selectedSlide.slide) : scrollY;
   const next = galleryStep(y, delta);
   wheelStroke = null;
   if (!next) return;
   event.preventDefault();
-  selectGallery(next.gallery, next.slide);
-  wheelStroke = {last:now, direction:Math.sign(delta)};
+  selectGallery(next.gallery, next.slide, true);
+  wheelStroke = {last:now, direction:Math.sign(delta), amount, peak:amount, decayed:false};
 }, {passive:false,capture:true});
 
 // Embedded browsers need not emit scrollend after an interrupted or restored scroll.
@@ -2087,7 +2131,7 @@ window.addEventListener('keydown', event => {
     const next = galleryStep(y, direction);
     if (next) {
       event.preventDefault();
-      if (!event.repeat || !selectedSlide) selectGallery(next.gallery, next.slide);
+      if (!event.repeat || !selectedSlide) selectGallery(next.gallery, next.slide, true);
       return;
     }
   }
@@ -2105,12 +2149,19 @@ function handleGallerySwipe(event) {
     finger.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
   }
   if (finger.axis === 'y') {
-    if (!finger.inGallery || !event.cancelable) return;
+    if (!finger.inGallery) return;
+    if (finger.stepped) {
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
     const next = galleryStep(finger.startY, dy);
     if (!next) return;
-    event.preventDefault();
-    if (releasing && Math.abs(dy) >= touchStepThreshold) {
-      selectGallery(next.gallery, next.slide);
+    if (event.cancelable) event.preventDefault();
+    if (Math.abs(dy) >= touchStepThreshold) {
+      const gesture = finger;
+      selectGallery(next.gallery, next.slide, true);
+      gesture.stepped = true;
+      finger = gesture;
     }
     return;
   }
@@ -2135,7 +2186,7 @@ window.addEventListener('touchstart', event => {
   if (event.touches.length !== 1 || !event.target.closest?.('.viewport') ||
       event.target.closest?.('a, button, [role="slider"]:not(#plans-cards)')) return;
   const interior = scenes.interiors.classList.contains('live');
-  const inGallery = scrollGalleries.some(g => scrollY >= slideY(g, 0) && scrollY <= slideY(g, g.last));
+  const inGallery = scrollGalleries.some(g => readingGallery(g, scrollY));
   if (!interior && !inGallery) return;
   const touch = event.touches[0];
   finger = {x:touch.clientX, y:touch.clientY, startY:scrollY, interior, inGallery, position:interiorPosition(timeAt(window.scrollY))};
