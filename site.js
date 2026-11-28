@@ -906,7 +906,8 @@ function heroAndVillage(t, openingHeaderBottom) {
   const flight = motion.matches ? step(t, 2.02, panoramaTurnEnd)
     : step(t, panoramaFront, panoramaTurnEnd, x => x * (.4 + x * (2.2 - 1.6 * x)));
   // Paint the first video pose while the front elevation still occupies the screen.
-  const prepared = t < exitEnd && showVillage(1 + 120 * flight);
+  const waitingForIndex = beforeTurn && villageMotion && !villageMotion.meta && !villageMotion.failed;
+  const prepared = !waitingForIndex && t < exitEnd && showVillage(1 + 120 * flight);
   const showPanorama = !beforeTurn && prepared;
   if (t >= exitEnd && t < 5.12) showVillage(121,false);
   const mobile = width <= 600;
@@ -2716,7 +2717,7 @@ function startPreloader() {
   const onlineExitMs = motion.matches ? 0 : 600;
   const onlineExitAt = startupOpenedAt + onlineOpeningWindow - onlineExitMs;
   if (!packagedMedia) {
-    const fallback = setTimeout(warmStory, 15000);
+    const fallback = setTimeout(warmStory, 35000);
     function openingBuffered() {
       clearTimeout(fallback);
       warmStory();

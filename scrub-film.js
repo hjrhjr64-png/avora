@@ -275,8 +275,15 @@ class ScrubFilm {
     });
   }
   async preloadMovie({signal, progress = () => {}, firstPlayback, early}) {
+    const matchingEarly = early?.path === this.remoteVideo ? early : null;
+    if (firstPlayback && this.meta.partEnds) {
+      try {
+        await this.preloadMovieParts(this.meta.partEnds, matchingEarly?.part);
+        return;
+      } catch { /* The original motion file supports the same frame index. */ }
+    }
     const response = firstPlayback
-      ? await (early?.path === this.remoteVideo ? early.response : fetch(this.remoteVideo, {priority:'high', signal}))
+      ? await (matchingEarly?.response ?? fetch(this.remoteVideo, {priority:'high', signal}))
       : await fetchFullFilm(this.remoteVideo, signal);
     if (!response?.ok) throw new Error('Unavailable film ' + this.remoteVideo);
     const minimum = this.starts.at(-1);
@@ -300,19 +307,70 @@ class ScrubFilm {
         download.received += value.length;
         progress(download.received / size);
         if (firstPlayback) {
-          const keys = this.meta.keys;
-          while (nextGroup < keys.length && download.received >= this.starts[keys[nextGroup + 1] ?? this.meta.sizes.length]) {
-            download.bufferedIndex = (keys[nextGroup + 1] ?? this.meta.sizes.length) - 1;
-            if (nextGroup === 0 && this.config && !this.wanted) this.decodeGroup(0);
-            nextGroup++;
-            schedule();
-          }
+          nextGroup = this.updateBufferedFrames(download, nextGroup);
         }
       }
       if (download.received !== size || size < this.starts.at(-1)) throw new Error('Incomplete film');
       this.bytes = download.bytes;
       this.groups.clear();
     } finally {
+      this.download = null;
+    }
+  }
+  updateBufferedFrames(download, nextGroup) {
+    const {keys, sizes} = this.meta;
+    const previousGroup = nextGroup;
+    while (nextGroup < keys.length) {
+      const end = keys[nextGroup + 1] ?? sizes.length;
+      if (download.received < this.starts[end]) break;
+      download.bufferedIndex = end - 1;
+      if (nextGroup === 0 && this.config && !this.wanted) this.decodeGroup(0);
+      nextGroup++;
+    }
+    if (nextGroup !== previousGroup) schedule();
+    return nextGroup;
+  }
+  async preloadMovieParts(ends, firstResponse) {
+    const bytes = new Uint8Array(ends.at(-1));
+    const download = {bytes, received:0, bufferedIndex:-1};
+    const offsets = [0, ...ends.slice(0, -1)];
+    const received = offsets.slice();
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 30000);
+    this.download = download;
+    let nextPart = 0;
+    let nextGroup = 0;
+    try {
+      await Promise.all(ends.map(async (end, part) => {
+        const response = (!part && await firstResponse) ||
+          await fetch(this.path + '-' + part + '.bin', {signal:controller.signal, priority:part < 2 ? 'high' : 'auto'});
+        if (!response.ok || !response.body) throw new Error('Unavailable film part');
+        const reader = response.body.getReader();
+        const cancel = () => reader.cancel().catch(() => {});
+        controller.signal.addEventListener('abort', cancel, {once:true});
+        try {
+          while (!controller.signal.aborted) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            if (received[part] + value.length > end) throw new Error('Oversized film part');
+            bytes.set(value, received[part]);
+            received[part] += value.length;
+            // Later slices can finish first. Decode only the contiguous prefix.
+            while (nextPart < ends.length && received[nextPart] === ends[nextPart]) nextPart++;
+            download.received = nextPart === ends.length ? bytes.length : received[nextPart];
+            nextGroup = this.updateBufferedFrames(download, nextGroup);
+          }
+          if (received[part] !== end) throw new Error('Incomplete film part');
+        } finally {
+          controller.signal.removeEventListener('abort', cancel);
+          await cancel();
+        }
+      }));
+      this.bytes = bytes;
+      this.groups.clear();
+    } finally {
+      clearTimeout(deadline);
+      controller.abort();
       this.download = null;
     }
   }
@@ -437,6 +495,7 @@ class ScrubFilm {
         this.bytes = new Uint8Array(await this.blob.arrayBuffer());
         if (online) this.blob = null;
       }
+      this.meta = m;
       this.config = config;
       this.firstPlayback = preload?.firstPlayback;
       if (online && preload && !preload.blocking && !preload.rangeOnly) {
