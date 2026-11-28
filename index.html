@@ -30,9 +30,9 @@
   <script defer src="content.js"></script>
   <script defer src="smooth-corners.js"></script>
   <script defer src="frame-sequence.js"></script>
-  <script defer src="scrub-film.js?v=20261129-streamed-keys"></script>
+  <script defer src="scrub-film.js?v=20261129-opening-window"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261129-hero-slide-input"></script>
+  <script defer src="site.js?v=20261129-opening-window"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">
@@ -43,11 +43,13 @@
 <script>
   // Open before the hero is parsed so its entrance begins on the first visible frame.
   const startupOverlay = document.getElementById('preloader');
+  const startupOpenedAt = performance.now();
+  const onlineOpeningWindow = 4000;
   startupOverlay.showModal();
   startupOverlay.addEventListener('cancel', event => event.preventDefault());
   const startupFallback = setTimeout(() => {
     if (!startupOverlay.hasAttribute('data-tracking')) startupOverlay.close();
-  }, 12000);
+  }, window.avoraPackagedMedia || location.protocol === 'file:' ? 12000 : onlineOpeningWindow);
   startupOverlay.addEventListener('close', () => {
     clearTimeout(startupFallback);
     document.body.classList.add('intro-ready');

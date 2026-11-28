@@ -531,13 +531,29 @@ class ScrubFilm {
     }
     return data;
   }
-  async warmRange(first, last, signal) {
+  async warmRange(first, last, signal, priority = 'auto') {
     if (!this.config || this.bytes || this.failed) return;
     const {keys, sizes} = this.meta;
     const begin = keys.findLast(key => key <= first);
     const end = keys.find(key => key > last) ?? sizes.length;
-    const data = await this.readGroup(begin, end, signal, false);
+    const data = await this.readGroup(begin, end, signal, false, priority);
     if (data && !this.bytes) this.warmedRange = {begin, end, data};
+  }
+  async primeOpening() {
+    if (!this.config || this.failed) return; // Native playback preloads its own video.
+    const firstEnd = this.meta.keys[1] ?? this.meta.sizes.length;
+    const warmFirst = async () => {
+      if (!this.bytes && !this.groups.has(0)) {
+        const data = await this.readGroup(0, firstEnd, undefined, false, 'high');
+        if (!data) return;
+        if (!this.bytes) this.groups.set(0, data);
+      }
+      if (this.config && !this.wanted && !this.frames.has(0)) this.decodeGroup(0);
+    };
+    // Make frame zero usable as soon as its group arrives. The following
+    // groups stay compressed until the visitor actually moves the panorama.
+    const last = Math.min(Math.round(this.fps), this.meta.sizes.length) - 1;
+    await Promise.allSettled([warmFirst(), firstEnd <= last && this.warmRange(firstEnd, last, undefined, 'high')]);
   }
   decodeGroup(index, speculative = false) {
     const m = this.meta;

@@ -2602,7 +2602,6 @@ async function warmOpening(onProgress) {
 function warmStory() {
   // Initialize the indexes immediately. A visible pose can use its own group
   // while the original film continues streaming into the repeat-visit cache.
-  village.loadOnline();
   house.loadOnline({seekKeys:true});
   facadePose.loadOnline({seekKeys:true});
   facadePreview.src = facadePoster;
@@ -2673,10 +2672,17 @@ function firstVideoFrame(url) {
 
 function startPreloader() {
   const overlay = textRevealOverlay;
+  const onlineExitMs = motion.matches ? 0 : 600;
+  const onlineExitAt = startupOpenedAt + onlineOpeningWindow - onlineExitMs;
+  if (!packagedMedia) {
+    const panoramaReady = village.loadOnline().then(() => village.primeOpening());
+    // Give the opening packets a head start. Other assets use the rest of the
+    // window even when a slow or missing panorama never becomes ready.
+    Promise.race([panoramaReady, new Promise(resolve => setTimeout(resolve, 750))]).then(warmStory, warmStory);
+  }
   if (!overlay.open) {
     // The HTML timeout can reveal the page before its deferred scripts arrive.
     (packagedMedia ? warmMedia : warmOpening)(() => {}, new AbortController().signal).then(schedule, schedule);
-    if (!packagedMedia) warmStory();
     loadingMedia = false;
     render();
     startTextReveals();
@@ -2694,7 +2700,7 @@ function startPreloader() {
     resetDeadline = () => {
       if (!packagedMedia && deadline != null) return;
       clearTimeout(deadline);
-      deadline = setTimeout(() => { controller.abort(); resolve(); }, packagedMedia ? 90000 : 5000);
+      deadline = setTimeout(() => { controller.abort(); resolve(); }, packagedMedia ? 90000 : Math.max(0, onlineExitAt - performance.now()));
     };
     resetDeadline();
   });
@@ -2703,11 +2709,10 @@ function startPreloader() {
     timeout
   ]).catch(() => {}).finally(() => {
     clearTimeout(deadline);
-    if (!packagedMedia) warmStory();
     loadingMedia = false;
     render();
     // A direct link may start at any pose. Let that canvas paint under the loader.
-    const until = performance.now() + 1200;
+    const until = Math.min(performance.now() + 1200, packagedMedia ? Infinity : onlineExitAt);
     function revealWhenPainted() {
       const waitingForVisibleFrame = frameSequences.some(sequence =>
         sequence.wanted && !sequence.shown && (sequence !== wall || current >= wallStart));
@@ -2720,7 +2725,12 @@ function startPreloader() {
 
   function update(now) {
     if (!overlay.open) return;
-    displayed = Math.min(ready, displayed + (motion.matches ? 100 : (now - previous) / (packagedMedia ? 8 : 3)));
+    if (packagedMedia) {
+      displayed = Math.min(ready, displayed + (motion.matches ? 100 : (now - previous) / 8));
+    } else {
+      const elapsed = clamp((now - startupOpenedAt) / (onlineExitAt - startupOpenedAt));
+      displayed = Math.min(ready, elapsed * 100);
+    }
     previous = now;
     const value = Math.floor(displayed);
     if (value !== lastValue) {
@@ -2743,7 +2753,8 @@ function startPreloader() {
       offset, transform:'scale(' + Math.pow(zoom, offset) + ')'
     }));
     const easing = getComputedStyle(mark).getPropertyValue('--surface-ease').trim();
-    const exit = mark.animate(frames, {duration:packagedMedia ? 920 : 600,easing,fill:'forwards'});
+    const duration = packagedMedia ? 920 : clamp(startupOpenedAt + onlineOpeningWindow - performance.now(), 0, onlineExitMs);
+    const exit = mark.animate(frames, {duration, easing, fill:'forwards'});
     exit.finished.then(() => overlay.close(), () => overlay.close());
   }
   requestAnimationFrame(update);
