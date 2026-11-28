@@ -90,7 +90,8 @@ body.intro-ready .mast:not(.skip-intro) .brand img{animation:appear .85s var(--r
 body:not(.intro-ready) .mast:not(.skip-intro) .brand img{opacity:0}
 @keyframes rules{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes appear{from{opacity:0}to{opacity:1}}
-@keyframes rise{from{transform:translateY(62%)}to{transform:none}}
+@keyframes rise{from{transform:translateY(var(--hero-rise,62%))}to{transform:none}}
+@keyframes hero-appear{from{opacity:var(--hero-arrival,0)}to{opacity:1}}
 .story{position:relative;height:calc(var(--view)*34);background:var(--paper)}
 .viewport{position:sticky;top:0;width:100%;height:var(--stage-view,var(--view));min-height:var(--view);overflow:hidden;isolation:isolate}
 .viewport.finishing-story{position:fixed;left:0;z-index:2;background-color:var(--paper)}
@@ -928,7 +929,7 @@ body:has(#menu[open]) .mast{transform:none;transition:none}
 
 @media (max-width:1024px) and (orientation:portrait) and (pointer:coarse) and (prefers-reduced-motion:no-preference){
   /* Keep the opening house on its scroll trajectory during the first swipe. */
-  .hero-house{--hero-enter:appear}
+  .hero-house{--hero-enter:hero-appear}
 }
 
 /* Use the same viewport and design units as the inline contact section. */

@@ -484,6 +484,9 @@ const village = new ScrubFilm(villageCanvas,{path:panoramaMaster,
 // Both streams have the same dimensions, pose numbers and camera path. The
 // smaller one covers movement while the original master is still downloading.
 const villageMotion = packagedMedia ? null : new ScrubFilm(villageCanvas, {path:panoramaMaster + '-motion', fallback:false});
+const panoramaFront = 1.82;
+const panoramaTurnEnd = 3.74;
+const panoramaExit = 3.82;
 let panoramaPlayer = village;
 let storyWarmed = false;
 function showVillage(pose, paint = true) {
@@ -493,8 +496,8 @@ function showVillage(pose, paint = true) {
     player = villageMotion;
     if (village.bytes && village.config) {
       if (panoramaPlayer === village) player = village;
-      else {
-        // Hand over only when the full master can paint the exact same angle.
+      else if (Math.abs(timeAt(scrollY) - current) < .002) {
+        // Change streams at rest, once the master can paint the same angle.
         village.set(villageFolder, pose, 121, false);
         if (village.frames.has(Math.round(pose) - 1)) player = village;
       }
@@ -502,7 +505,7 @@ function showVillage(pose, paint = true) {
   }
   if (player !== panoramaPlayer) player.shown = null;
   panoramaPlayer = player;
-  player.set(villageFolder, pose, 121, paint);
+  return player.set(villageFolder, pose, 121, paint);
 }
 const orbitFolder = models + 'orbit';
 const morphFolder = models + 'morph';
@@ -872,7 +875,7 @@ function measureOpeningMotion() {
     {transform:houseTransform(portraitOpeningScale(), portraitRoofOffset())},
     {transform:houseTransform(panoramaWidth / 1920, (height - panoramaWidth * 9 / 16) / 2)}
   ], {timeline, rangeStart:'0px',
-    rangeEnd:scrollAt(1.82) + 'px', fill:'both', easing:'cubic-bezier(.333333,.083333,.666667,.883333)'});
+    rangeEnd:scrollAt(panoramaFront) + 'px', fill:'both', easing:'cubic-bezier(.333333,.083333,.666667,.883333)'});
   if (width > 600) return;
   const center = phoneCopyCenter();
   const timing = {timeline, rangeStart:'0px', fill:'both', easing:'cubic-bezier(.333333,0,.666667,1)'};
@@ -883,27 +886,37 @@ function measureOpeningMotion() {
   ];
 }
 function heroAndVillage(t, openingHeaderBottom) {
-  const panoramaStart = 1.7, frontMatch = 1.82, exitStart = 3.82, exitEnd = exitStart + overlapSpan;
+  const exitEnd = panoramaExit + overlapSpan;
   // On touch the forward animation uses the compositor scroll timeline. A fast
   // rewind must instead follow the visible house while physical scroll is ahead.
   if (adaptiveLayout.matches && touchViewport.matches) {
-    const rewinding = !motion.matches && t <= frontMatch && timeAt(scrollY) < t - .002;
+    const rewinding = !motion.matches && t <= panoramaFront && timeAt(scrollY) < t - .002;
     if (rewinding !== openingRewinding) {
       openingRewinding = rewinding;
       measureOpeningMotion();
     }
   }
-  if (t >= 2.1) scenes.hero.classList.remove('first-visit');
-  if (t > .25 && t < panoramaStart) showVillage(1,false);
+  if (scenes.hero.classList.contains('first-visit')) {
+    const arrival = step(t, 0, panoramaFront);
+    scenes.hero.style.setProperty('--hero-arrival', arrival);
+    scenes.hero.style.setProperty('--hero-rise', 62 * (1 - arrival) + '%');
+    if (t >= panoramaFront) scenes.hero.classList.remove('first-visit');
+  }
+  const beforeTurn = t < panoramaFront;
+  const flight = motion.matches ? step(t, 2.02, panoramaTurnEnd)
+    : step(t, panoramaFront, panoramaTurnEnd, x => x * (.4 + x * (2.2 - 1.6 * x)));
+  // Paint the first video pose while the front elevation still occupies the screen.
+  const prepared = t < exitEnd && showVillage(1 + 120 * flight);
+  const showPanorama = !beforeTurn && prepared;
   if (t >= exitEnd && t < 5.12) showVillage(121,false);
   const mobile = width <= 600;
   const fullWidth = panoramaWidth;
   // The toolbar changes the visible height mid-swipe. Keep the opening
   // and the first panorama pose on the same stable vertical center.
   const openingHeight = adaptiveLayout.matches ? height : visibleStageHeight;
-  if (visible('hero', t < 2.1)) {
+  if (visible('hero', !showPanorama && t < 2.1)) {
     const progress = motion.matches ? Number(t > .9)
-      : step(t, 0, frontMatch, x => x * (.25 + x * (2.15 - 1.4 * x)));
+      : step(t, 0, panoramaFront, x => x * (.25 + x * (2.15 - 1.4 * x)));
     const openingWidth = portrait ? width * (mobile ? 1.17 : 1.12) : width;
     // The reference shows 496px of the facade below the roof in a 1920×1080 frame.
     const roofY = portrait ? openingHeight * (mobile ? 1.01 : 1) - openingWidth * 496 / 1920
@@ -936,7 +949,7 @@ function heroAndVillage(t, openingHeaderBottom) {
       intro.style.opacity = 1 - fade;
     }
   }
-  if (visible('panorama', t >= panoramaStart && t < exitEnd)) {
+  if (visible('panorama', showPanorama)) {
     if (fullWidth < panoramaCover) {
       const scale = fullWidth / panoramaCover;
       const fill = surface(t, 2.32, 3.28);
@@ -944,18 +957,13 @@ function heroAndVillage(t, openingHeaderBottom) {
       const offset = (openingHeight - visibleStageHeight) * (1 - fill) / 2;
       villageCanvas.style.transform = 'translate3d(-50%,calc(-50% + ' + offset + 'px),0) scale(' + zoom + ')';
     }
-    if (adaptiveLayout.matches) scenes.panorama.style.setProperty('--still',step(t,3.74,3.82));
-    const leave = referenceTravel(t, exitStart, exitEnd);
+    if (adaptiveLayout.matches) scenes.panorama.style.setProperty('--still',step(t,panoramaTurnEnd,panoramaExit));
+    const leave = referenceTravel(t, panoramaExit, exitEnd);
     const veil = motion.matches ? 1 : referenceFade(leave);
-    // Dissolve on the matched front view before the camera starts turning.
-    const dissolve = motion.matches ? step(t, panoramaStart, 2.05) : step(t, frontMatch - .065, frontMatch);
-    scenes.panorama.style.opacity = dissolve * veil;
+    scenes.panorama.style.opacity = veil;
     scenes.panorama.style.transform = 'translate3d(0,' + -visibleStageHeight * leave + 'px,0)';
-    const flight = motion.matches ? step(t, 2.02, 3.74)
-      : step(t, frontMatch, 3.74, x => x * (.4 + x * (2.2 - 1.6 * x)));
-    showVillage(1 + 120 * flight);
   }
-  title('shape-title', t, exitStart + .55 * overlapSpan, exitEnd, 5.22, 5.86);
+  title('shape-title', t, panoramaExit + .55 * overlapSpan, exitEnd, 5.22, 5.86);
 }
 // A single monotone pose axis spans both clips. Pose 150 is also the
 // first morph pose. Cards and the section exit follow the same clock.
@@ -1639,7 +1647,7 @@ function storyPosition(target, now) {
   // past them. Reduced motion and chapter links bypass this visual clock.
   const film = current >= 5.23 && current <= 6.8 ? house
     : current > 15.10 && current <= 17.05 ? facadePose
-    : current >= 1.82 && current <= 3.74 ? panoramaPlayer : null;
+    : current >= panoramaFront && current <= panoramaTurnEnd ? panoramaPlayer : null;
   const wanted = film?.wanted?.index, drawn = film?.shown?.index;
   const stride = !packagedMedia && film === panoramaPlayer ? 6 : film === facadePose ? (film.bytes ? 12 : 36) : (film?.bytes ? 8 : 24);
   const waiting = !film?.failed && wanted != null && (film !== facadePose || wanted > 0) &&
@@ -1651,13 +1659,20 @@ function storyPosition(target, now) {
     if (now - stalledSince < 5000) return current;
   } else stalledSince = 0;
 
-  if (direction < 0 && current <= 1.82 && target < 1.82) {
+  if (direction < 0 && current <= panoramaFront && target < panoramaFront) {
     return Math.max(target, current - elapsed * 1.9);
   }
   for (let n = 0; n < pacedSections.length; n++) {
     const [start, end, rate] = pacedSections[direction > 0 ? n : pacedSections.length - 1 - n];
-    if (direction > 0 && current < end && target > start)
-      return current < start ? start : Math.min(target, end, current + elapsed * rate);
+    if (direction > 0 && current < end && target > start) {
+      if (current < start) return start;
+      const stream = start === panoramaFront && panoramaPlayer === villageMotion && villageMotion.download;
+      const lead = stream ? stream.bufferedIndex - (wanted ?? 0) : Infinity;
+      // Spend the buffered lead gradually so a cold turn can keep moving while
+      // the remaining groups arrive, instead of repeatedly hitting their edge.
+      const speed = stream ? rate * (.22 + .78 * step(lead, 4, 42)) : rate;
+      return Math.min(target, end, current + elapsed * speed);
+    }
     if (direction < 0 && current > start && target < end)
       return current > end ? end : Math.max(target, start, current - elapsed * rate);
   }
@@ -1806,7 +1821,7 @@ function measure() {
   wallEnd = wallFadeStart + .35;
   // A fast scroll still traverses the sweep of each filmed scene. Within the
   // plan rail the cards always follow the continuous page position directly.
-  pacedSections = [[1.82, 3.82, packagedMedia ? 2.2 : .62], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
+  pacedSections = [[0, panoramaFront, 4], [panoramaFront, panoramaExit, packagedMedia ? 2.2 : .62], [panoramaExit, 5.12, 2], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
     [13.86, 17.05, 1.65], [wallStart, wallEnd, 4]];
   // The scene may be display:none on a direct link. Measure its actual card
   // template once per viewport size, outside the animation loop.
@@ -2571,7 +2586,7 @@ setupPageScroll();
 render();
 
 function prepareOnlineMedia(t) {
-  if (t >= 3.56 && !storyWarmed) warmStory();
+  if (t >= panoramaTurnEnd && !storyWarmed) warmStory();
   // Loaded films keep compressed packets through section exits and reversals.
   // If the initial download was interrupted, their regular seek paths remain available.
   if (t >= 5.12 && t < 13.86 && house.shown) prepareFastMorph();

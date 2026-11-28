@@ -288,7 +288,7 @@ class ScrubFilm {
       this.groups.clear();
       return;
     }
-    const download = {bytes:new Uint8Array(size), received:0};
+    const download = {bytes:new Uint8Array(size), received:0, bufferedIndex:-1};
     const reader = response.body.getReader();
     this.download = download;
     let nextGroup = 0;
@@ -302,6 +302,7 @@ class ScrubFilm {
         if (firstPlayback) {
           const keys = this.meta.keys;
           while (nextGroup < keys.length && download.received >= this.starts[keys[nextGroup + 1] ?? this.meta.sizes.length]) {
+            download.bufferedIndex = (keys[nextGroup + 1] ?? this.meta.sizes.length) - 1;
             if (nextGroup === 0 && this.config && !this.wanted) this.decodeGroup(0);
             nextGroup++;
             schedule();
