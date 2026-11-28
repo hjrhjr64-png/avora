@@ -665,6 +665,7 @@ function prepareContactFilm(preload) {
           const response = await fetchFullFilm(url, preload.signal);
           if (!response.ok) throw new Error('Contact film unavailable');
           const blob = await readFilmBlob(response, preload.progress);
+          if (forestFilm.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return forestFilm.src;
           url = URL.createObjectURL(blob);
         } catch { /* The video element can retry the ordinary media URL. */ }
       }
@@ -676,6 +677,11 @@ function prepareContactFilm(preload) {
       schedule();
       return url;
     })();
+  }
+  if (!preload && !packagedMedia && !forestFilm.hasAttribute('src')) {
+    // An early enquiry can stream immediately while the full copy is warming.
+    forestFilm.src = contactVideo;
+    forestFilm.load();
   }
   return contactSource;
 }
@@ -737,7 +743,7 @@ function header(t, y) {
   const fraction = motion.matches ? Number(y > 0) : clamp(y / assemblyDistance);
   const progress = ease(fraction);
   if (mastScrollEdge === null) mastScrollEdge = y;
-  else if (Math.abs(y - mastScrollEdge) >= 8 || progress < 1) {
+  else if (Math.abs(y - mastScrollEdge) >= 16 || progress < 1) {
     scrollDirection = Math.sign(y - mastScrollEdge);
     mastScrollEdge = y;
   }
@@ -784,7 +790,7 @@ function header(t, y) {
   }
   const movingDown = scrollDirection > 0;
   const openingScroll = t < 2 && movingDown && !motion.matches;
-  const exit = openingScroll ? ease(range(y, assemblyDistance, assemblyDistance + 100)) : 0;
+  const exit = openingScroll ? ease(range(y, assemblyDistance, assemblyDistance + clamp(height * .2, 140, 220))) : 0;
   mast.style.setProperty('--mast-exit', exit);
   mast.classList.toggle('is-opening-scroll', openingScroll);
   mast.classList.toggle('away', !atFooter && progress === 1 && movingDown && !openingScroll);
@@ -1041,7 +1047,7 @@ function renderPlanRail(t) {
 let fastMorph;
 const seekStride = 6;
 function prepareFastMorph() {
-  if (house.bytes || fastMorph || !houseUsesRanges || !house.config || !house.meta?.segmented || motion.matches) return;
+  if (house.bytes || house.download || fastMorph || !houseUsesRanges || !house.config || !house.meta?.segmented || motion.matches) return;
   const profile = house.path.endsWith('-hevc') ? 'hevc' : 'retina';
   fastMorph = new ScrubFilm(houseCanvas, {path:scrubPath('morph-seek', profile), matte:'below', fallback:false});
   // Decode only the requested GOP. The small compressed film stays available
@@ -1238,7 +1244,7 @@ function facade(t) {
   const havePose = ready && (pose > 1 || facadePose.shown?.position === 1);
   const keepAtlas = adapted && !posterReady && !facadeCanvas.hidden;
   const rotating = useAtlas && (havePose || keepAtlas);
-  const posterCenter = adapted && !rotating && posterReady &&
+  const posterCenter = !rotating && posterReady &&
     !(house.shown?.folder === morphFolder && house.shown.position === sampleFrame(181));
   facadeTiles[4].hidden = !posterCenter;
   if (adapted) modelFrame.style.width = portraitModelWidth() + 'px';
@@ -1577,7 +1583,7 @@ function construction(t) {
 
 function renderEnquiry(t, filmPosition) {
   if (t > 29.9 && !forestFilm.poster) forestFilm.poster = contactPoster;
-  if (t > 34 && !motion.matches) prepareContactFilm();
+  if (t > 34 && !motion.matches && !forestFilm.hasAttribute('src')) prepareContactFilm();
   const enquiry = visible('enquiry', t >= filmArrival);
   const footerDeparture = range(t, END, END + height / unit);
   loopVideo(forestFilm, enquiry && footerDeparture < 1);
@@ -1586,10 +1592,42 @@ function renderEnquiry(t, filmPosition) {
   scenes.enquiry.style.transform = 'translateX(' + (100 * (1 - filmPosition)) + '%)';
   contactForm.inert = t < formArrival;
 }
+let lastStoryTick = 0;
+let stalledTurnSince = 0;
+let pacedSections = [];
+function storyPosition(target, now) {
+  const elapsed = Math.min(50, Math.max(0, now - lastStoryTick)) / 1000;
+  lastStoryTick = now;
+  if (!openingRendered || focusOnArrival || motion.matches || target === current) return target;
+  if (current >= firstPlan && current <= 13.86 && target >= firstPlan && target <= 13.86) return target;
+  const direction = Math.sign(target - current);
+  if (current > 15.10 && current <= 17.05 && !facadePose.failed) {
+    const wanted = facadePose.wanted?.index;
+    const drawn = facadePose.shown?.index;
+    const waiting = wanted > 0 && (drawn == null || direction * (wanted - drawn) > 12);
+    if (waiting) {
+      if (!stalledTurnSince) stalledTurnSince = now;
+      if (now - stalledTurnSince < 1200) return current;
+    } else stalledTurnSince = 0;
+  } else stalledTurnSince = 0;
+
+  for (let n = 0; n < pacedSections.length; n++) {
+    const [start, end, rate] = pacedSections[direction > 0 ? n : pacedSections.length - 1 - n];
+    if (direction > 0 && current < end && target > start)
+      return current < start ? start : Math.min(target, end, current + elapsed * rate);
+    if (direction < 0 && current > start && target < end)
+      return current > end ? end : Math.max(target, start, current - elapsed * rate);
+  }
+  return target;
+}
+
 function render() {
   raf = 0;
   if (loadingMedia) return;
   const y = window.scrollY;
+  const target = timeAt(y);
+  current = storyPosition(target, performance.now());
+  if (current !== target) schedule();
   if (!openingRendered) {
     openingRendered = true;
     if (y > 0) {
@@ -1597,9 +1635,8 @@ function render() {
       scenes.hero.classList.remove('first-visit');
     }
   }
-  current = timeAt(y);
   if (!packagedMedia) prepareOnlineMedia(current);
-  const openingHeaderBottom = header(current, y);
+  const openingHeaderBottom = header(target, y);
   heroAndVillage(current, openingHeaderBottom);
   houseAndPlans(current);
   facade(current);
@@ -1722,6 +1759,10 @@ function measure() {
   });
   wallFadeStart = wallStops.at(-1) + .36;
   wallEnd = wallFadeStart + .35;
+  // A fast scroll still traverses the sweep of each filmed scene. Within the
+  // plan rail the cards always follow the continuous page position directly.
+  pacedSections = [[1.82, 3.82, 2.2], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
+    [13.86, 17.05, 1.65], [wallStart, wallEnd, 4]];
   // The scene may be display:none on a direct link. Measure its actual card
   // template once per viewport size, outside the animation loop.
   const sample = planCards[0].cloneNode(true);
@@ -1924,7 +1965,7 @@ function interiorPosition(t) {
 const interiorGallery = {time:interiorTime, at:t => Math.round(interiorPosition(t)), last:interiorLast};
 const buildGallery = {time:buildTime, at:buildAt, last:buildLast};
 
-const scrollGalleries = [planGallery, interiorGallery, buildGallery];
+const scrollGalleries = [interiorGallery, buildGallery];
 const slideY = (gallery, index) => Math.round(scrollAt(gallery.time(index)));
 
 function galleryStep(y, delta) {
@@ -1949,7 +1990,7 @@ function selectGallery(gallery, index) {
   // transition even if native scrolling, a tap or another gesture intervenes.
   const inGallery = scrollGalleries.includes(gallery) &&
     scrollY >= slideY(gallery, 0) && scrollY <= slideY(gallery, gallery.last);
-  if ((inGallery && gallery !== planGallery) || !pageScroll || Math.abs(target - window.scrollY) < 1) {
+  if (inGallery || !pageScroll || Math.abs(target - window.scrollY) < 1) {
     seekPage(target);
     schedule();
     return;
@@ -1957,7 +1998,7 @@ function selectGallery(gallery, index) {
   const selection = selectedSlide = {gallery, slide};
   const isSlideGallery = scrollGalleries.includes(gallery);
   pageScroll.scrollTo(target, {
-    duration:isSlideGallery && gallery !== planGallery ? slideTransitionDuration : .55,
+    duration:isSlideGallery ? slideTransitionDuration : .55,
     easing:isSlideGallery ? ease : surfaceEase,
     onComplete:() => { if (selectedSlide === selection) selectedSlide = null; }
   });
@@ -1978,16 +2019,13 @@ window.addEventListener('wheel', event => {
       Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
       event.target.closest?.('dialog, input, textarea, select, [contenteditable]')) return;
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
-  const now = performance.now(), strength = Math.abs(delta);
-  if (wheelStroke && now - wheelStroke.last < 160 && Math.sign(delta) === wheelStroke.direction) {
-    // A steady, light gesture should advance again. A decaying inertia tail
-    // loses its accumulated distance whenever its strength drops.
-    wheelStroke.travel = strength < wheelStroke.strength ? 0 : wheelStroke.travel + strength;
-    const freshNotch = strength >= 48 && (now - wheelStroke.last >= 50 || strength > wheelStroke.strength * 1.5);
-    const sustained = freshNotch || (now - wheelStroke.start > 360 && wheelStroke.travel >= 32);
+  const now = performance.now();
+  // A wheel gesture includes its inertial tail. Only a pause or a reversal
+  // starts another slide, regardless of the size of the individual deltas.
+  if (wheelStroke && now - wheelStroke.last < 180 && Math.sign(delta) === wheelStroke.direction) {
     wheelStroke.last = now;
-    wheelStroke.strength = strength;
-    if (!sustained) { event.preventDefault(); return; }
+    event.preventDefault();
+    return;
   }
   const y = selectedSlide ? slideY(selectedSlide.gallery, selectedSlide.slide) : scrollY;
   const next = galleryStep(y, delta);
@@ -1995,7 +2033,7 @@ window.addEventListener('wheel', event => {
   if (!next) return;
   event.preventDefault();
   selectGallery(next.gallery, next.slide);
-  wheelStroke = {start:now, last:now, strength, travel:0, direction:Math.sign(delta)};
+  wheelStroke = {last:now, direction:Math.sign(delta)};
 }, {passive:false,capture:true});
 
 // Embedded browsers need not emit scrollend after an interrupted or restored scroll.
@@ -2504,43 +2542,24 @@ const openingFonts = () => [
   document.fonts.load('600 12px "Geist Mono"')
 ];
 
-async function warmOpening(onProgress, signal) {
-  const photos = all('img[data-src]');
-  // The browser selects one responsive source per image. Keep the compressed
-  // movies in their players, so subsequent scrubbing needs only a local decode.
-  const jobs = [
-    ...[village, house, facadePose].map(film => ({
-      weight:8, run:progress => film.loadOnline({blocking:true, signal, progress})
-    })),
-    {weight:3, run:async progress => {
-      if (!motion.matches) {
-        const url = await prepareContactFilm({signal, progress});
-        await firstVideoFrame(url);
-      }
-    }},
-    {weight:2, run:async () => {
-      await Promise.allSettled(photos.map(async image => { loadImage(image); await image.decode(); }));
-    }},
-    {weight:1, run:() => usesWallPng() ? loadWallLayers(4) : wall.loadOnline({blocking:true, signal})},
-    {weight:1, run:async () => {
-      facadePreview.src = facadePoster;
-      field.style.setProperty('--facade-atlas', 'url("' + facadePoster + '")');
-      scenes.panorama.style.setProperty('--panorama-poster', 'url("' + villagePoster + '")');
-      const panorama = new Image(), contact = new Image();
-      panorama.src = villagePoster;
-      forestFilm.poster = contact.src = contactPoster;
-      await Promise.allSettled([facadePreview.decode(), panorama.decode(), contact.decode(), pullback.decode(), ...openingFonts()]);
-    }}
-  ];
-  const total = jobs.reduce((sum, job) => sum + job.weight, 0);
-  const fractions = jobs.map(() => 0);
-  await Promise.allSettled(jobs.map(async (job, index) => {
-    const progress = value => {
-      fractions[index] = job.weight * value;
-      onProgress(fractions.reduce((sum, fraction) => sum + fraction, 0) / total);
-    };
-    try { await job.run(progress); } finally { progress(1); }
-  }));
+async function warmOpening(onProgress) {
+  const tasks = [pullback.decode(), ...openingFonts()];
+  let finished = 0;
+  await Promise.allSettled(tasks.map(task => task.finally(() => onProgress(++finished / tasks.length))));
+}
+
+function warmStory() {
+  // Initialize the indexes immediately. A visible pose can use its own group
+  // while the original film continues streaming into the repeat-visit cache.
+  for (const film of [village, house, facadePose]) film.loadOnline();
+  facadePreview.src = facadePoster;
+  field.style.setProperty('--facade-atlas', 'url("' + facadePoster + '")');
+  scenes.panorama.style.setProperty('--panorama-poster', 'url("' + villagePoster + '")');
+  forestFilm.poster = contactPoster;
+  if (usesWallPng()) loadWallLayers(4);
+  else wall.loadOnline();
+  all('img[data-src]').forEach(loadImage);
+  if (!motion.matches) prepareContactFilm({progress:() => {}});
 }
 
 async function warmMedia(onProgress, signal) {
@@ -2604,6 +2623,7 @@ function startPreloader() {
   if (!overlay.open) {
     // The HTML timeout can reveal the page before its deferred scripts arrive.
     (packagedMedia ? warmMedia : warmOpening)(() => {}, new AbortController().signal).then(schedule, schedule);
+    if (!packagedMedia) warmStory();
     loadingMedia = false;
     render();
     startTextReveals();
@@ -2619,8 +2639,9 @@ function startPreloader() {
   let resetDeadline;
   const timeout = new Promise(resolve => {
     resetDeadline = () => {
+      if (!packagedMedia && deadline != null) return;
       clearTimeout(deadline);
-      deadline = setTimeout(() => { controller.abort(); resolve(); }, 90000);
+      deadline = setTimeout(() => { controller.abort(); resolve(); }, packagedMedia ? 90000 : 5000);
     };
     resetDeadline();
   });
@@ -2629,6 +2650,7 @@ function startPreloader() {
     timeout
   ]).catch(() => {}).finally(() => {
     clearTimeout(deadline);
+    if (!packagedMedia) warmStory();
     loadingMedia = false;
     render();
     // A direct link may start at any pose. Let that canvas paint under the loader.
