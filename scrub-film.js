@@ -167,6 +167,36 @@ class MatteCanvas {
   }
 }
 
+// Large movies can exceed the browser's per-entry HTTP cache limit. Store
+// only complete films selected for this visit and revalidate with Pages' ETag.
+async function fetchFullFilm(path, signal) {
+  let cache, saved;
+  try {
+    cache = await caches.open('avora-films-' + new URL('.', document.baseURI).pathname);
+    saved = await cache.match(path);
+  } catch { /* Storage may be disabled in a private or embedded browser. */ }
+  const headers = {};
+  if (saved) {
+    const ageLimit = Number(saved.headers.get('Cache-Control')?.match(/max-age=(\d+)/i)?.[1] || 0);
+    const stored = Date.parse(saved.headers.get('Date') || '');
+    if (Date.now() < stored + ageLimit * 1000) return saved;
+    const tag = saved.headers.get('ETag');
+    if (tag) headers['If-None-Match'] = tag;
+  }
+  let response;
+  try {
+    response = await fetch(path, {signal, headers});
+  } catch (error) {
+    if (saved && !signal?.aborted) return saved;
+    throw error;
+  }
+  if (saved && (response.status === 304 || response.status >= 500)) return saved;
+  if (cache && response.status === 200 && !/no-store/i.test(response.headers.get('Cache-Control') || '')) {
+    cache.put(path, response.clone()).catch(() => {});
+  }
+  return response;
+}
+
 // Some hosts omit Content-Length. Keep the inactivity timer alive as bytes arrive.
 async function readFilmBlob(response, progress, expectedSize = 0) {
   if (!response.body) return response.blob();
@@ -245,7 +275,7 @@ class ScrubFilm {
     });
   }
   async preloadMovie({signal, progress = () => {}}) {
-    const response = await fetch(this.remoteVideo, {signal});
+    const response = await fetchFullFilm(this.remoteVideo, signal);
     if (!response.ok) throw new Error('Unavailable film ' + this.remoteVideo);
     const size = Number(response.headers.get('Content-Length'));
     const minimum = this.starts.at(-1);

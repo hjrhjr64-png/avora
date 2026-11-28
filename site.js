@@ -662,7 +662,7 @@ function prepareContactFilm(preload) {
       let url = await mediaSource(contactVideo).catch(() => contactVideo);
       if (preload && !packagedMedia) {
         try {
-          const response = await fetch(url, {signal:preload.signal});
+          const response = await fetchFullFilm(url, preload.signal);
           if (!response.ok) throw new Error('Contact film unavailable');
           const blob = await readFilmBlob(response, preload.progress);
           url = URL.createObjectURL(blob);
