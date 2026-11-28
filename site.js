@@ -822,7 +822,7 @@ function portraitRoofOffset() {
 function houseTransform(scale, y) {
   return 'translate3d(' + (width - 1920 * scale) / 2 + 'px,' + y + 'px,0) scale(' + scale + ')';
 }
-let openingHouseAnimation, modelArrivalAnimation;
+let openingHouseAnimation;
 const phoneCopyCenter = () => height * .445 + 8.92 * width / 390;
 const copyTravel = () => clamp(width * .036, 28, 78);
 const copyTransform = center => 'translate3d(-50%,calc(' + center + 'px - 50%),0)';
@@ -832,16 +832,9 @@ function measureOpeningMotion() {
   openingCopyAnimations = [];
   openingHouseAnimation?.cancel();
   openingHouseAnimation = null;
-  modelArrivalAnimation?.cancel();
-  modelArrivalAnimation = null;
   if (!touchViewport.matches || motion.matches ||
       !window.ScrollTimeline || !CSS.supports('animation-range', '0px 300px')) return;
   const timeline = new ScrollTimeline({source:document.scrollingElement});
-  const arrivalFrames = Array.from({length:33}, (_, i) => ({
-    translate:'0 ' + (1 - revealEase(i / 32)) * height * .7 + 'px'
-  }));
-  modelArrivalAnimation = modelFrame.animate(arrivalFrames, {timeline, fill:'both',
-    rangeStart:scrollAt(5.12) + 'px', rangeEnd:scrollAt(6.03) + 'px'});
   if (!adaptiveLayout.matches) return;
   openingHouseAnimation = pullback.animate([
     {transform:houseTransform(portraitOpeningScale(), portraitRoofOffset())},
@@ -1115,7 +1108,7 @@ function houseAndPlans(t) {
     return;
   }
   const arrival = reveal(t, 5.12, 6.03);
-  if (!modelArrivalAnimation) modelFrame.style.translate = arrival < 1 ? '0 ' + (1 - arrival) * height * .7 + 'px' : '';
+  modelFrame.style.translate = arrival < 1 ? '0 ' + (1 - arrival) * height * .7 + 'px' : '';
   if (usesPlanRail()) renderPlanRail(t);
   else planCards.forEach((card, i) => {
     const center = firstPlan + i * cardPitch;
@@ -1593,7 +1586,7 @@ function renderEnquiry(t, filmPosition) {
   contactForm.inert = t < formArrival;
 }
 let lastStoryTick = 0;
-let stalledTurnSince = 0;
+let stalledTurnSince = 0, lastTurnFrame;
 let pacedSections = [];
 function storyPosition(target, now) {
   const elapsed = Math.min(50, Math.max(0, now - lastStoryTick)) / 1000;
@@ -1604,10 +1597,14 @@ function storyPosition(target, now) {
   if (current > 15.10 && current <= 17.05 && !facadePose.failed) {
     const wanted = facadePose.wanted?.index;
     const drawn = facadePose.shown?.index;
-    const waiting = wanted > 0 && (drawn == null || direction * (wanted - drawn) > 12);
+    // With a cold range request, allow a wider stride through the same
+    // native track. Keep its destination stable until that group arrives.
+    const stride = facadePose.bytes ? 12 : 36;
+    const waiting = wanted > 0 && (drawn == null || Math.abs(wanted - drawn) > stride);
     if (waiting) {
-      if (!stalledTurnSince) stalledTurnSince = now;
-      if (now - stalledTurnSince < 1200) return current;
+      if (!stalledTurnSince || drawn !== lastTurnFrame) stalledTurnSince = now;
+      lastTurnFrame = drawn;
+      if (now - stalledTurnSince < 5000) return current;
     } else stalledTurnSince = 0;
   } else stalledTurnSince = 0;
 
@@ -1628,6 +1625,7 @@ function render() {
   const target = timeAt(y);
   current = storyPosition(target, performance.now());
   if (current !== target) schedule();
+  viewport.classList.toggle('finishing-story', target >= END && current < formArrival);
   if (!openingRendered) {
     openingRendered = true;
     if (y > 0) {
@@ -2551,7 +2549,9 @@ async function warmOpening(onProgress) {
 function warmStory() {
   // Initialize the indexes immediately. A visible pose can use its own group
   // while the original film continues streaming into the repeat-visit cache.
-  for (const film of [village, house, facadePose]) film.loadOnline();
+  village.loadOnline();
+  house.loadOnline({seekKeys:true});
+  facadePose.loadOnline({seekKeys:true});
   facadePreview.src = facadePoster;
   field.style.setProperty('--facade-atlas', 'url("' + facadePoster + '")');
   scenes.panorama.style.setProperty('--panorama-poster', 'url("' + villagePoster + '")');

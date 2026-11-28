@@ -93,6 +93,7 @@ body:not(.intro-ready) .mast:not(.skip-intro) .brand img{opacity:0}
 @keyframes rise{from{transform:translateY(62%)}to{transform:none}}
 .story{position:relative;height:calc(var(--view)*34);background:var(--paper)}
 .viewport{position:sticky;top:0;width:100%;height:var(--stage-view,var(--view));min-height:var(--view);overflow:hidden;isolation:isolate}
+.viewport.finishing-story{position:fixed;left:0;z-index:2;background-color:var(--paper)}
 .anchor{position:absolute;left:0;width:1px;height:1px;pointer-events:none}
 .scene{position:absolute;inset:0;overflow:hidden;visibility:hidden;pointer-events:none}
 .scene.live{visibility:visible}

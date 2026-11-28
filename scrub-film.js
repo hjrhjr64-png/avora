@@ -185,7 +185,7 @@ async function fetchFullFilm(path, signal) {
   }
   let response;
   try {
-    response = await fetch(path, {signal, headers});
+    response = await fetch(path, {signal, headers, priority:'low'});
   } catch (error) {
     if (saved && !signal?.aborted) return saved;
     throw error;
@@ -304,6 +304,61 @@ class ScrubFilm {
       this.download = null;
     }
   }
+  async loadSeekKeys(manifest) {
+    const indices = manifest.keys.filter((_, i) => i % 3 === 0 || i === manifest.keys.length - 1);
+    const response = await fetch(this.path + '-keys.bin', {priority:'high'});
+    if (!response.ok) return;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (this.bytes || bytes.length !== indices.reduce((sum, i) => sum + manifest.sizes[i], 0)) return;
+    let offset = 0;
+    this.seekPackets = new Map();
+    for (const i of indices) {
+      this.seekPackets.set(i, bytes.subarray(offset, offset + manifest.sizes[i]));
+      offset += manifest.sizes[i];
+    }
+    schedule();
+  }
+  paintSeekKey(folder, index, count) {
+    if (!this.seekPackets || !this.config) return;
+    const shown = this.shown?.folder === folder ? this.shown.index : null;
+    const first = this.offset(folder);
+    let nearest;
+    for (const key of this.seekPackets.keys()) {
+      if (key < first || key >= first + count) continue;
+      if (shown != null && (key - shown) * (index - key) < 0) continue;
+      if (nearest == null || Math.abs(index - key) < Math.abs(index - nearest)) nearest = key;
+    }
+    if (nearest == null || nearest === shown) return;
+    if (this.seekFrame?.index === nearest) {
+      this.paint(this.seekFrame.frame, folder, nearest);
+      return;
+    }
+    if (this.seekBusy) return;
+    try {
+      if (!this.seekDecoder) {
+        const decoder = this.seekDecoder = new VideoDecoder({
+          output:frame => {
+            if (decoder !== this.seekDecoder) { frame.close(); return; }
+            this.seekFrame?.frame.close();
+            this.seekFrame = {frame, index:Math.round(frame.timestamp * this.fps / 1e6)};
+            schedule();
+          },
+          error:() => { if (this.seekDecoder === decoder) this.seekPackets = null; }
+        });
+        decoder.configure(this.config);
+      }
+      const decoder = this.seekDecoder;
+      this.seekBusy = true;
+      decoder.decode(new EncodedVideoChunk({type:'key', timestamp:Math.round(nearest * 1e6 / this.fps),
+        data:this.seekPackets.get(nearest)}));
+      decoder.flush().catch(() => {}).finally(() => {
+        if (this.seekDecoder === decoder) { this.seekBusy = false; schedule(); }
+      });
+    } catch {
+      this.seekPackets = null;
+      this.releaseSeekDecoder();
+    }
+  }
   async prepare(online = false, preload) {
     const manifestPath = this.path + '.json';
     const [blob, manifest] = await Promise.all([
@@ -353,10 +408,14 @@ class ScrubFilm {
         if (online) this.blob = null;
       }
       this.config = config;
-      if (online && preload && !preload.blocking && !preload.rangeOnly) this.preloadMovie(preload).catch(() => {}).finally(() => {
-        this.downloadFinished = true;
-        schedule();
-      });
+      if (online && preload && !preload.blocking && !preload.rangeOnly) {
+        if (preload.seekKeys) this.loadSeekKeys(m).catch(() => {});
+        this.preloadMovie(preload).catch(() => {}).finally(() => {
+          if (this.bytes) { this.releaseSeekDecoder(); this.seekPackets = null; }
+          this.downloadFinished = true;
+          schedule();
+        });
+      }
     } catch {
       try {
         if (preload?.streamOnApproach) await this.preloadMovie(preload).catch(() => {});
@@ -391,7 +450,15 @@ class ScrubFilm {
       schedule();
     };
   }
+  releaseSeekDecoder() {
+    if (this.seekDecoder && this.seekDecoder.state !== 'closed') this.seekDecoder.close();
+    this.seekDecoder = null;
+    this.seekFrame?.frame.close();
+    this.seekFrame = null;
+    this.seekBusy = false;
+  }
   release() {
+    this.releaseSeekDecoder();
     this.groupRequest?.controller.abort();
     this.groupRequest = null;
     if (this.decoder && this.decoder.state !== 'closed') this.decoder.close();
@@ -606,6 +673,7 @@ class ScrubFilm {
           }
         }
       }
+      if (paint && !frame && !this.bytes && this.shown?.index !== index) this.paintSeekKey(folder, index, total);
       if (frame && this.decoding == null) {
         const keys = this.meta.keys;
         const group = keys.findLastIndex((key) => key <= index);
