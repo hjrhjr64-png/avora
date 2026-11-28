@@ -24,15 +24,15 @@
     }
   </script>
   <link rel="icon" href="assets/design/letter-3.svg">
-  <link rel="preload" href="assets/models/hero-front-4k.webp" as="image" fetchpriority="high">
+  <link rel="preload" href="assets/models/hero-front-native.webp" as="image" fetchpriority="high">
   <link rel="preload" href="assets/fonts/archivo-500.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=20261128-aligned-menu">
+  <link rel="stylesheet" href="styles.css?v=20261129-preview-parity">
   <script defer src="content.js"></script>
   <script defer src="smooth-corners.js"></script>
   <script defer src="frame-sequence.js"></script>
-  <script defer src="scrub-film.js?v=20261128-house-4k"></script>
+  <script defer src="scrub-film.js?v=20261129-preview-parity"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261128-aligned-menu"></script>
+  <script defer src="site.js?v=20261129-preview-parity"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">
@@ -48,14 +48,17 @@
   const startupFallback = setTimeout(() => {
     if (!startupOverlay.hasAttribute('data-tracking')) startupOverlay.close();
   }, 12000);
-  startupOverlay.addEventListener('close', () => clearTimeout(startupFallback), {once:true});
+  startupOverlay.addEventListener('close', () => {
+    clearTimeout(startupFallback);
+    document.body.classList.add('intro-ready');
+  }, {once:true});
 </script>
 <header class="mast" id="mast">
-  <div class="bar"><button class="micro" id="menu-button" aria-haspopup="dialog" aria-controls="menu">Menu</button><a class="compact-wordmark" href="#home" aria-label="AVORA home"><img src="assets/design/compact-wordmark.svg" width="147" height="22.7111" alt=""></a><button type="button" class="micro" aria-label="Discuss the project" aria-haspopup="dialog" aria-controls="enquiry-dialog">Discuss<span class="desktop-word"> the project</span></button></div>
+  <div class="bar"><span class="mast-pill" aria-hidden="true"></span><button class="micro" id="menu-button" aria-haspopup="dialog" aria-controls="menu">Menu</button><a class="compact-wordmark" href="#home" aria-label="AVORA home"><img src="assets/design/mast-wordmark.svg" width="116.525" height="18" alt=""></a><button type="button" class="micro" aria-label="Discuss the project" aria-haspopup="dialog" aria-controls="enquiry-dialog">Discuss<span class="desktop-word"> the project</span></button></div>
   <a class="brand" href="#home" aria-label="AVORA home"></a>
 </header>
 <dialog id="menu" aria-label="Site menu">
-  <div class="menu-top"><button id="close-menu" aria-label="Close menu" autofocus><img src="assets/design/menu-close.svg" width="24" height="24" alt=""></button><img class="menu-wordmark" src="assets/design/compact-wordmark.svg" width="147" height="22.7111" alt="AVORA"><button type="button" class="micro" aria-label="Discuss the project" aria-haspopup="dialog" aria-controls="enquiry-dialog">Discuss<span class="desktop-word"> the project</span></button></div>
+  <div class="menu-top"><button id="close-menu" aria-label="Close menu" autofocus><img src="assets/design/menu-close.svg" width="24" height="24" alt=""></button><img class="menu-wordmark" src="assets/design/mast-wordmark.svg" width="116.525" height="18" alt="AVORA"><button type="button" class="micro" aria-label="Discuss the project" aria-haspopup="dialog" aria-controls="enquiry-dialog">Discuss</button></div>
   <div class="menu-body"><div>
     <p class="micro menu-copy-mask"><span>Explore the house</span></p>
     <p class="menu-title"><span class="menu-copy-mask"><span>Every detail.</span></span>
@@ -83,11 +86,19 @@
   <div class="anchor" id="contact" tabindex="-1" aria-label="Discuss the project"></div>
   <div class="viewport">
     <section class="scene hero live first-visit" aria-label="Welcome">
-      <div class="hero-ground" aria-hidden="true"><img src="assets/models/hero-front-4k.webp" alt=""></div>
-      <div class="hero-house"><img id="pullback" src="assets/models/hero-front-4k.webp" alt="Front elevation of the AVORA home" fetchpriority="high"></div>
+      <div class="hero-ground" aria-hidden="true"><img src="assets/models/hero-front-native.webp" alt=""></div>
+      <div class="hero-house"><img id="pullback" src="assets/models/hero-front-native.webp" alt="Front elevation of the AVORA home" fetchpriority="high"></div>
       <div class="hero-copy"><div class="opening-copy"><p class="micro eyebrow">Made for real life</p><h1>One clear <span>idea of home</span></h1><p class="subtitle">Thoughtful spaces for living resting and being together</p></div></div>
     </section>
-    <section class="scene panorama" aria-label="The village"><canvas id="village-frames" width="1920" height="1080" aria-hidden="true"></canvas><picture class="village-still" aria-hidden="true"><source type="image/avif" media="(max-width:600px) and (max-aspect-ratio:7/12)" data-srcset="assets/design/village-narrow.avif"><source media="(max-width:1024px) and (orientation:portrait)" data-srcset="assets/design/village-portrait.webp"><img data-src="assets/film/panorama-frames-1440/0001.jpg" alt=""></picture></section>
+    <section class="scene panorama" aria-label="The village">
+      <canvas id="village-frames" width="1920" height="1080" aria-hidden="true"></canvas>
+      <picture class="village-still" aria-hidden="true">
+        <source type="image/webp" media="(max-width:600px) and (max-aspect-ratio:7/12) and (min-resolution:2dppx)" data-srcset="assets/design/village-narrow-hd.webp">
+        <source type="image/avif" media="(max-width:600px) and (max-aspect-ratio:7/12)" data-srcset="assets/design/village-narrow.avif">
+        <source media="(max-width:1024px) and (orientation:portrait)" sizes="max(100vw,178svh)" data-srcset="assets/design/village-portrait.webp 2730w, assets/design/village-portrait-hd.webp 3840w">
+        <img data-src="assets/film/panorama-frames-1440/0001.jpg" alt="">
+      </picture>
+    </section>
     <section class="scene scene-title" id="shape-title"><h2>Simple shape. Unique character.</h2></section>
     <section class="scene geometry" aria-label="House models and floor plans">
       <div class="model-frame"><canvas id="house-sequence" width="1920" height="1280" role="img" aria-label="AVORA house in isometric view"></canvas></div>
@@ -117,7 +128,7 @@
       </div>
     </section>
     <section class="scene scene-title" id="wall-title"><h2>What comfort is built on</h2></section>
-    <section class="scene wall" aria-label="Wall system"><canvas id="wall-sequence" width="768" height="2560" role="img" aria-label="Exploded 3D assembly of the wall layers"></canvas><div id="wall-cards"></div></section>
+    <section class="scene wall" aria-label="Wall system"><canvas id="wall-sequence" width="768" height="2560" role="img" aria-label="Exploded assembly of the wall layers"></canvas><div id="wall-layers" role="img" aria-label="Eight separate materials in the exploded wall assembly"></div><div id="wall-cards"></div></section>
     <section class="scene scene-title" id="build-title"><h2>How it all comes together</h2></section>
     <section class="scene construction" aria-label="Construction process">
       <article class="process-card" aria-labelledby="build-title-current">
@@ -172,7 +183,7 @@
     <a href="#how-we-build">How we build</a>
   </nav>
   <div class="socials micro"><a href="https://artemkuzin.ru/" target="_blank" rel="noopener" aria-label="X — Artem Kuzin’s website">X</a><a href="https://t.me/artem_unfa" target="_blank" rel="noopener">Telegram</a></div>
-  <div class="footer-info"><span class="micro">© 2026 AVORA</span><a class="email" href="mailto:artem@unfa-design.ru">hello@avora.studio</a><div class="footer-legal-links micro"><button id="privacy-button">Privacy policy</button><a href="https://artemkuzin.ru/" target="_blank" rel="noopener">Artem Kuzin</a></div></div>
+  <div class="footer-info"><span class="micro">© 2026 AVORA</span><a class="email" href="mailto:artem@unfa-design.ru">hello@avora.studio</a><a id="privacy-link" class="micro" href="https://artemkuzin.ru/" target="_blank" rel="noopener">Privacy policy</a></div>
   <a class="footer-brand" href="#home" aria-label="AVORA home"><img src="assets/design/footer-wordmark.svg" width="1919" height="296" alt=""></a>
 </footer>
 <div class="browser-bottom-edge" aria-hidden="true"></div>
@@ -180,6 +191,5 @@
   <button type="button" class="enquiry-close" aria-label="Close enquiry" autofocus><img src="assets/design/menu-close.svg" width="24" height="24" alt=""></button>
   <div class="enquiry-dialog-content"></div>
 </dialog>
-<dialog id="privacy" aria-labelledby="privacy-heading"><h2 id="privacy-heading">Privacy policy</h2><p>The enquiry form prepares a message in your email app. Your contact details are shared with AVORA when you send that message.</p><button class="micro privacy-close" autofocus>Close</button></dialog>
 </body>
 </html>

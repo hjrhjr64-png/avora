@@ -348,10 +348,14 @@ class ScrubFilm {
     for (const frame of this.frames.values()) frame.close();
     this.frames.clear();
   }
-  async readGroup(begin, end, signal) {
+  async readGroup(begin, end, signal, cache = true) {
     const start = this.starts[begin], limit = this.starts[end];
     const response = await fetch(this.remoteVideo, {signal, headers:{Range:`bytes=${start}-${limit - 1}`}});
     if (!response.ok) throw new Error('Unavailable film group ' + this.remoteVideo);
+    if (!cache && response.status === 200) {
+      await response.body?.cancel();
+      return null; // Warming an entry must not wait for an entire movie.
+    }
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (response.status === 200 && bytes.length >= limit) {
       this.bytes = bytes; // A static host can elect to serve the entire file.
@@ -362,9 +366,19 @@ class ScrubFilm {
         !response.headers.get('Content-Range')?.startsWith(`bytes ${start}-${limit - 1}/`))
       throw new Error('Unexpected film byte range ' + this.remoteVideo);
     const data = {bytes, base:start};
-    this.groups.set(begin, data);
-    if (this.groups.size > 8) this.groups.delete(this.groups.keys().next().value);
+    if (cache) {
+      this.groups.set(begin, data);
+      if (this.groups.size > 8) this.groups.delete(this.groups.keys().next().value);
+    }
     return data;
+  }
+  async warmRange(first, last, signal) {
+    if (!this.config || this.bytes || this.failed) return;
+    const {keys, sizes} = this.meta;
+    const begin = keys.findLast(key => key <= first);
+    const end = keys.find(key => key > last) ?? sizes.length;
+    const data = await this.readGroup(begin, end, signal, false);
+    if (data && !this.bytes) this.warmedRange = {begin, end, data};
   }
   decodeGroup(index, speculative = false) {
     const m = this.meta;
@@ -372,7 +386,9 @@ class ScrubFilm {
     const begin = m.keys[group],
       end = m.keys[group + 1] ?? m.sizes.length;
     const streamed = this.download?.received >= this.starts[end] ? {bytes:this.download.bytes, base:0} : null;
-    const saved = this.groups?.get(begin) ?? streamed;
+    const warm = this.warmedRange;
+    const warmed = warm && begin >= warm.begin && end <= warm.end ? warm.data : null;
+    const saved = this.groups?.get(begin) ?? warmed ?? streamed;
     if (this.decoding != null) {
       const pending = this.groupRequest;
       if (speculative || this.decoding === begin || !pending || (!this.bytes && !saved && !pending.speculative)) return;
@@ -493,7 +509,9 @@ class ScrubFilm {
     } else if (this.config) {
       const frame = this.frames.get(index);
       if (!frame) this.decodeGroup(index);
-      if (!frame && !this.bytes && this.remoteVideo && (!this.shown || this.shown.frame) && !this.download?.received)
+      const warm = this.warmedRange;
+      const buffered = warm && index >= warm.begin && index < warm.end;
+      if (!frame && !buffered && !this.bytes && this.remoteVideo && (!this.shown || this.shown.frame) && !this.download?.received)
         this.setImage(folder, position, total, paint);
       if (paint && (this.shown?.index !== index || this.shown.frame)) {
         if (frame) this.paint(frame, folder, index);

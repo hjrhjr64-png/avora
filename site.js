@@ -42,13 +42,15 @@ const mediaProfile = compactMedia ? 'mobile' : 'desktop';
 const highDensity = !compactMedia && Math.min(innerWidth*.938,innerHeight*5/3)*devicePixelRatio > 1900;
 const detailProfile = highDensity ? 'retina' : mediaProfile;
 const scrubPath = (name, profile = mediaProfile) => 'assets/scrub/' + name + '-' + profile;
+const packagedMedia = window.avoraPackagedMedia;
 let contactVideo = scrubPath('contact') + '.mp4';
-const facadePoster = compactMedia ? 'assets/scrub/facade-mobile.webp' : 'assets/models/facade-poses/0001.webp';
+const facadePoster = packagedMedia
+  ? (compactMedia ? 'assets/scrub/facade-mobile.webp' : models + 'facade-poses/0001.webp')
+  : models + (compactMedia ? 'facade-native-mobile.webp' : 'facade-native.webp');
 const facadeFolder = models + 'facade-poses';
 const wallFolder = models + 'wall-detail';
 let loadingMedia = true;
 let panoramaCover, panoramaWidth, visibleStageHeight;
-const packagedMedia = window.avoraPackagedMedia;
 
 async function cachedMedia(path) {
   return packagedMedia?.(path);
@@ -70,9 +72,7 @@ const heroCopyFade = t => step(t, 0, .63);
 let buildEntry;
 const buildStart = 32.28;
 const filmArrival = 36.12;
-const filmSweep = 36.80;
 const formArrival = 38.04;
-const filmFrameShare = 1343 / 1900;
 const chapters = [
   ['home', 0], ['plans', 7.1], ['facades', facadesStop],
   ['interiors', interiorFirstStop], ['wall-system', wallTitleStop],
@@ -92,23 +92,25 @@ const heroGround = $('.hero-ground img');
 const villageCanvas = $('#village-frames');
 const modelFrame = $('.model-frame');
 const forestFilm = $('#forest-film');
-const contactPoster = compactMedia ? 'assets/scrub/contact-mobile.webp' : 'assets/scrub/contact-desktop.jpg';
+const contactPoster = compactMedia
+  ? scrubPath('contact') + (devicePixelRatio * innerWidth > 1088 ? '-hd' : '') + '.webp'
+  : devicePixelRatio * Math.max(innerWidth * .71, innerHeight * 16 / 9) > 1920
+    ? scrubPath('contact') + '-hd.webp'
+    : scrubPath('contact') + '.jpg';
 const interiorFrame = $('.interior-frame');
 const interiorTrack = $('#interior-images');
 const interiorCard = $('.interior-card');
 const buildCard = $('.process-card');
-const buildFrame = $('#build-images');
 const buildTrack = $('#build-track');
 const buildSlider = $('#build-slider');
 const buildCount = $('#build-count');
 const buildCopy = $('#build-copy');
 const contactForm = $('#enquiry-form');
 const filmWindow = $('.contact-film-window');
-let width, height, portrait, unit, barHeight, interiorPitch, compactLogo, heroCopyHeight;
+let width, height, portrait, unit, barHeight, compactLogo, heroCopyHeight;
 let current = 0, raf = 0;
 let pageScroll, pageScrollFrame;
 let openingRendered = false;
-let interiorIndex = -1, buildIndex = -1;
 let focusOnArrival = null;
 const letterHeights = [108, 106, 108, 104, 108];
 const letterWidths = [130, 124, 153, 118, 131];
@@ -266,7 +268,7 @@ function prepareLinkHover(control) {
 }
 all([
   '.bar > .micro', '#menu :is(.numbered a, .menu-bottom a, .menu-top .micro, #close-menu)',
-  '#footer :is(nav a, .socials a, .email, .footer-legal-links > *), #privacy .privacy-close'
+  '#footer :is(nav a, .socials a, .email, #privacy-link)'
 ].join(',')).forEach(prepareLinkHover);
 
 function startTextReveals() {
@@ -302,27 +304,49 @@ const planTrack = $('#plans-cards');
 const planCards = makeCards(orderedPlans.map(i => catalog.plans[i]), planTrack, (p, i) =>
   '<div class="plan-intro" style="--description-width:' + p.descriptionWidth + '"><h3>' + p.name + '</h3><p>' + p.body + '</p></div>' +
   '<div class="plan-stats"><div><span class="micro">Interior area</span><b><small>m²</small>' + p.m2 + '</b></div><div><span class="micro">No. of rooms</span><b>' + p.rooms + '</b></div></div>' +
-  '<div class="drawing" style="--drawing-width:' + p.drawingWidth + '"><img alt="Floor plan: ' + p.name + '" data-src="' + design + 'plan-' + (orderedPlans[i] + 1) + '.png"><span class="micro">' + p.caption + '</span></div>', 'plan-card');
+  '<div class="drawing" style="--drawing-width:' + p.drawingWidth + '"><img alt="Floor plan: ' + p.name + '" data-src="' + design + 'plan-' + (orderedPlans[i] + 1) + '.svg"><span class="micro">' + p.caption + '</span></div>', 'plan-card');
 let selectedPlan = -1, planStride = 0, planTrackWidth = 0, planFinalInset = 0, plansOpen = false;
 const wallCards = makeCards(catalog.wall, $('#wall-cards'), item =>
-  '<div class="wall-sample"><img alt="" data-src="' + design + 'wall-card-' + item.image + '.png"></div>' +
+  '<div class="wall-sample"><img alt="" data-src="' + design + 'wall-card-' + item.image +
+  (packagedMedia ? '.png' : '.webp') + '"></div>' +
   '<div class="wall-copy"><h3>' + item.name + '</h3><p>' + item.body + '</p></div>', 'wall-card');
+const photoOnPhone = path => path.replace(design, 'assets/scrub/mobile/').replace(/\.png$/, '.webp');
+function responsivePhoto(element, path, baseWidth, detailWidth, sizes) {
+  const detail = path.replace(/\.[^.]+$/, '-hd.webp');
+  element.dataset.srcset = path + ' ' + baseWidth + 'w, ' + detail + ' ' + detailWidth + 'w';
+  element.sizes = sizes;
+}
+for (const card of wallCards) {
+  const img = card.querySelector('img');
+  responsivePhoto(img, compactMedia ? photoOnPhone(img.dataset.src) : img.dataset.src, compactMedia ? 900 : 1448,
+    compactMedia ? 1350 : 2172, '(max-width:600px) 100vw, 33vw');
+}
+const stagePhoneSize = 'max(100vw,84svh)';
+const stageSize = '(max-aspect-ratio:4/5) ' + stagePhoneSize +
+  ', (max-width:1024px) and (orientation:portrait) ' + stagePhoneSize + ', max(70vw,125svh)';
 function makeSlides(group, parent, name) {
   return group.map((item, index) => {
     const img = new Image();
     img.alt = item.name;
     img.className = 'slide-image';
-    img.dataset.src = design + (item.image ?? name + '-' + (index + 1)) + '.webp';
-    if (name === 'interior' || index === 0) {
+    const asset = item.image ?? name + '-' + (index + 1);
+    const interiorPhoto = name === 'interior';
+    const path = img.dataset.src = design + asset + '.webp';
+    if (interiorPhoto) responsivePhoto(img, path, 1900, 3840, 'max(100vw,178svh)');
+    else if (compactMedia) responsivePhoto(img, photoOnPhone(path), 900, 1440, stagePhoneSize);
+    else responsivePhoto(img, path, 1343, 3200, stageSize);
+    if (interiorPhoto || index === 0) {
       const picture = document.createElement('picture');
-      const portraitPhoto = design + 'portrait/' + item.image + '.webp';
-      const sources = name === 'interior'
-        ? [[600, portraitPhoto], [1024, index === 0 ? design + 'interior-tablet.webp' : portraitPhoto]]
-        : [[600, 'assets/scrub/mobile/stage-1.webp'], [1024, design + 'build-tablet.webp']];
-      for (const [limit, path] of sources) {
+      const portraitPhoto = [design + 'portrait/' + asset + '.webp', 1321, 1982, 'max(100vw,86svh)'];
+      const sources = interiorPhoto
+        ? [[600, ...portraitPhoto], [1024, ...(index === 0
+          ? [design + 'interior-tablet.webp', 1496, 2244, 'max(100vw,63svh)'] : portraitPhoto)]]
+        : [[600, photoOnPhone(path), 900, 1440, stagePhoneSize],
+          [1024, design + 'build-tablet.webp', 1496, 2244, 'max(100vw,64svh)']];
+      for (const [limit, path, baseWidth, detailWidth, sizes] of sources) {
         const source = document.createElement('source');
         source.media = '(max-width:' + limit + 'px) and (orientation:portrait)';
-        source.dataset.srcset = path;
+        responsivePhoto(source, path, baseWidth, detailWidth, sizes);
         picture.append(source);
       }
       picture.append(img);
@@ -332,9 +356,7 @@ function makeSlides(group, parent, name) {
   });
 }
 const interiors = makeSlides(catalog.interiors, interiorTrack, 'interior');
-interiors.forEach((image, index) => { image.style.left = 'calc(' + index + ' * var(--interior-pitch))'; });
 const stages = makeSlides(catalog.stages, buildTrack, 'stage');
-stages.forEach((img, i) => img.style.setProperty('--stage-offset', i * 100 + '%'));
 const buildLast = stages.length - 1;
 const buildInterval = (36 - buildStart) / buildLast;
 const buildTime = index => buildStart + index * buildInterval;
@@ -352,10 +374,77 @@ function loadImage(img) {
     for (const source of img.parentElement.querySelectorAll('source[data-srcset]'))
       source.srcset = source.dataset.srcset;
   }
-  const useCompactAsset = compactMedia && !interiorTrack.contains(img);
-  img.src = useCompactAsset ? img.dataset.src.replace(design,'assets/scrub/mobile/').replace(/\.png$/,'.webp') : img.dataset.src;
+  if (img.dataset.srcset) img.srcset = img.dataset.srcset;
+  const useCompactAsset = compactMedia && !img.dataset.src.endsWith('.svg') && !interiorTrack.contains(img);
+  img.src = useCompactAsset ? photoOnPhone(img.dataset.src) : img.dataset.src;
 }
 function loadCard(card) { card.querySelectorAll('[data-src]').forEach(loadImage); }
+
+function zoomGallery(images, copy, onChange) {
+  const timing = {duration:800, easing:'ease-in-out'};
+  let active = -1, target = -1, incoming, photoAnimation, copyAnimation, frame, generation = 0;
+  function showBase() {
+    images.forEach((image, index) => image.classList.toggle('zoom-base', index === active));
+  }
+  function commit(index, revealCopy = false) {
+    active = index;
+    images.forEach((image, i) => image.setAttribute('aria-hidden', String(i !== index)));
+    onChange(index, revealCopy);
+  }
+  function cancel() {
+    generation++;
+    target = -1;
+    cancelAnimationFrame(frame);
+    showBase();
+    incoming?.classList.remove('zoom-incoming');
+    photoAnimation?.cancel();
+    copyAnimation?.cancel();
+    incoming = photoAnimation = copyAnimation = null;
+  }
+  function set(index, animate) {
+    animate = animate && !motion.matches;
+    if (animate && index === target) return;
+    if (target < 0 && index === active) return;
+    cancel();
+    if (index === active) return;
+    images.slice(Math.max(0, index - 2), index + 3).forEach(loadImage);
+    if (active < 0 || !animate || !copy.animate) {
+      commit(index);
+      showBase();
+      return;
+    }
+    target = index;
+    const request = generation;
+    const image = images[index];
+    function play() {
+      if (request !== generation) return;
+      incoming = image;
+      image.classList.add('zoom-incoming');
+      photoAnimation = image.animate([
+        {opacity:0,transform:'scale(1.12)'}, {opacity:1,transform:'scale(1)'}
+      ], {...timing, fill:'both'});
+      copyAnimation = copy.animate([{opacity:1}, {opacity:0}], {...timing, duration:timing.duration / 2, fill:'forwards'});
+      function synchronize() {
+        if (request !== generation) return;
+        const progress = photoAnimation.effect.getComputedTiming().progress;
+        if (active !== index && (progress >= .5 || photoAnimation.playState === 'finished')) {
+          copyAnimation.cancel();
+          copyAnimation = null;
+          commit(index, true);
+        }
+        if (photoAnimation.playState === 'finished') cancel();
+        else frame = requestAnimationFrame(synchronize);
+      }
+      frame = requestAnimationFrame(synchronize);
+    }
+    if (image.complete && image.naturalWidth) play();
+    else image.decode().then(play, () => {});
+  }
+  return {set, reset() {
+    if (target >= 0) cancel();
+    active = -1;
+  }};
+}
 
 const sampleFrame = (frame, samples = 2) => 1 + (frame - 1) * samples;
 const facadeSamples = 4;
@@ -375,6 +464,9 @@ const landscapePanorama = !packagedMedia && !compactMedia && (tabletHouse || pan
 const villagePath = compactMedia && adaptiveLayout.matches ? 'assets/film/panorama-phone'
   : adaptiveLayout.matches ? 'assets/film/panorama' : landscapePanorama;
 const villageFolder = adaptiveLayout.matches ? 'assets/film/panorama-frames' : 'assets/film/panorama-frames-1440';
+const villagePoster = !adaptiveLayout.matches && panoramaPixels > 2560
+  ? 'assets/film/panorama-frames-1440/0001-hd.webp'
+  : sequenceAsset(villageFolder, 1, packagedMedia ? 'jpg' : 'webp');
 // Narrow landscape already has its own lightweight track.
 const onlineVillage = villagePath === scrubPath('village', 'mobile') ? villagePath : villagePath + '-web';
 const village = new ScrubFilm(villageCanvas,{path:packagedMedia ? villagePath : onlineVillage,
@@ -400,30 +492,29 @@ function showVillage(pose, paint = true) {
 }
 const orbitFolder = models + 'orbit';
 const morphFolder = models + 'morph';
-const masterPaths = {};
-if (packagedMedia && !compactMedia) {
-  for (const [i, n] of [[150,1],[330,91],[510,181]])
-    masterPaths[i] = sequenceAsset(morphFolder + '-hd-detail',n);
-}
 const morphStart = 150, morphMiddle = 330, morphEnd = 510;
-const houseUsesRanges = !packagedMedia && highDensity && !tabletHouse;
+const nativeHouse = !packagedMedia;
+const houseUsesRanges = nativeHouse && highDensity && !tabletHouse;
 const houseCanvas = $('#house-sequence');
 const house = new ScrubFilm(houseCanvas,{
-  path:scrubPath(packagedMedia ? 'house' : 'house-dense',tabletHouse ? 'tablet' : detailProfile), matte:'below',
+  path:scrubPath(nativeHouse ? 'house-dense' : 'house',tabletHouse ? 'tablet' : detailProfile), matte:'below',
   codecFallbacks:houseUsesRanges ? [scrubPath('house-dense','hevc'), scrubPath('house-dense','compatible')] : undefined,
-  offset:folder => folder === morphFolder ? morphStart : 0, stillPaths:masterPaths,
+  offset:folder => folder === morphFolder ? morphStart : 0,
   fallback:packagedMedia ? {asset:(folder,index) => {
     if (folder === orbitFolder) return sequenceAsset(compactMedia || tabletHouse ? folder : folder+'-detail',index);
-    return masterPaths[index+149] ?? interleavedAsset(compactMedia || tabletHouse ? folder : folder+'-detail',index);
+    return interleavedAsset(compactMedia || tabletHouse ? folder : folder+'-detail',index);
   }} : false
 });
 const field = $('.facade-field');
 const facadeCanvas = $('.facade-turn');
 const facadePreview = new Image();
 let facadeLayout, maskClipPosition;
-const facadePose = new ScrubFilm(facadeCanvas,{path:scrubPath('facades',detailProfile),draw:drawFacade,
-  fallback:{asset:(folder,index) => interleavedAsset(folder,index,facadeSamples),
-    companionAsset:(_,index) => sequenceAsset(models+'facade-center',index)}});
+const facadeUsesRanges = !packagedMedia && highDensity;
+const facadePose = new ScrubFilm(facadeCanvas,{
+  path:scrubPath(packagedMedia ? 'facades' : 'facades-dense',detailProfile), draw:drawFacade,
+  fallback:packagedMedia ? {asset:(folder,index) => interleavedAsset(folder,index,facadeSamples),
+    companionAsset:(_,index) => sequenceAsset(models+'facade-center',index)} : false
+});
 const facadeTiles = Array.from({length:9}, (_, i) => {
   const tile = document.createElement('div');
   const col = i % 3, row = Math.floor(i / 3);
@@ -450,9 +541,75 @@ const wallImages = {
 };
 const wall = new ScrubFilm($('#wall-sequence'),{
   path:scrubPath('wall',hdWall?'retina':mediaProfile),
-  matte:compactMedia?'below':'side', fallback:wallImages
+  matte:compactMedia?'below':'side',
+  stillPaths:compactMedia || hdWall
+    ? {[wallSample(wallHolds[0][0]) - 1]:wallImages.asset(wallFolder, wallSample(wallHolds[0][0]))}
+    : {},
+  fallback:wallImages
 });
 const frameSequences = [village, house, facadePose, wall];
+
+const wallLayerStack = $('#wall-layers');
+const preferWallPng = !packagedMedia && new URLSearchParams(location.search).get('wall') !== 'video';
+// Positions and bounding widths from the same orthographic render, in percent.
+const wallLayerFiles = [
+  ['01-interior-finish', 50.0, 33.3125, 58.125],
+  ['02-gypsum-board', 50.0, 36.7344, 58.125],
+  ['03-air-barrier', 50.0, 40.2656, 58.0208],
+  ['04-timber-insulation', 50.0, 43.0625, 58.125],
+  ['05-osb-sheathing', 50.0, 49.6406, 58.125],
+  ['06-weather-membrane', 50.0, 52.6406, 58.0208],
+  ['07-ventilation-battens', 50.0, 55.9688, 54.7917],
+  ['08-facade-cladding', 50.0, 59.375, 58.125]
+];
+const wallLayerEnds = [3, 5, 6, 8];
+const wallLayerLifts = [502, 243, 186, 0];
+let wallLayerFailure = false;
+const wallLayers = preferWallPng ? wallLayerFiles.map(([file, x, y, width], index) => {
+  const image = new Image();
+  image.className = 'wall-layer';
+  image.alt = '';
+  image.decoding = 'async';
+  if (index < wallLayerEnds[0]) image.fetchPriority = 'high';
+  image.style.left = x + '%';
+  image.style.top = y + '%';
+  image.style.width = width + '%';
+  image.style.zIndex = wallLayerFiles.length - index;
+  wallLayerStack.append(image);
+  const shadow = index ? image.cloneNode() : null;
+  if (shadow) {
+    shadow.classList.add('wall-cast-shadow');
+    shadow.fetchPriority = 'auto';
+    wallLayerStack.append(shadow);
+  }
+  return {image, shadow, file, progress:-1, ready:false};
+}) : [];
+const usesWallPng = () => preferWallPng && !wallLayerFailure;
+function loadWallLayers(groups) {
+  const loads = wallLayers.slice(0, wallLayerEnds[groups - 1]).map(layer => {
+    if (layer.loading) return layer.loading;
+    const {image, shadow, file} = layer;
+    const path = design + 'wall-layers-separated/' + file;
+    image.src = path + '.webp';
+    let shadowReady;
+    if (shadow) {
+      shadow.src = path + '-shadow.webp';
+      shadowReady = shadow.decode().catch(() => {
+        shadow.remove();
+        layer.shadow = null;
+      });
+    }
+    return layer.loading = Promise.all([image.decode(), shadowReady]).then(() => {
+      layer.ready = true;
+      schedule();
+    }, () => {
+      wallLayerFailure = true;
+      schedule();
+    });
+  });
+  return Promise.all(loads);
+}
+
 
 // WebKit can ignore the source rectangle when drawImage crops a VideoFrame.
 const facadeAtlas = document.createElement('canvas');
@@ -538,7 +695,7 @@ const themeColor = $('meta[name="theme-color"]');
 const pageTheme = themeColor?.content;
 const footerTheme = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();
 let footerThemeActive = false;
-let mastScrollEdge = 0, mastPreviousY = 0, mastDirection = 0;
+let mastScrollEdge = null, scrollDirection = 0;
 let mastScrollAnimations = [];
 function measureMastMotion() {
   for (const animation of mastScrollAnimations) animation.cancel();
@@ -571,8 +728,11 @@ function header(t, y) {
   const assemblyDistance = clamp(height * .42, 220, 440);
   const fraction = motion.matches ? Number(y > 0) : clamp(y / assemblyDistance);
   const progress = ease(fraction);
-  if (y !== mastPreviousY) mastDirection = Math.sign(y - mastPreviousY);
-  mastPreviousY = y;
+  if (mastScrollEdge === null) mastScrollEdge = y;
+  else if (Math.abs(y - mastScrollEdge) >= 8 || progress < 1) {
+    scrollDirection = Math.sign(y - mastScrollEdge);
+    mastScrollEdge = y;
+  }
   const enteringFooter = t >= END - .002;
   const atFooter = enteringFooter && y >= document.documentElement.scrollHeight - innerHeight - .5;
   const footerTop = enteringFooter ? footer.getBoundingClientRect().top : Infinity;
@@ -599,7 +759,8 @@ function header(t, y) {
   const gap = (width - 2 * edge - fullWidths.reduce((a, b) => a + b, 0)) / 4;
   let left = edge;
   const openingBarTop = adapted ? (phone ? 51.106 : 80) * headerUnit : top + large + (portrait ? 12 : edge);
-  mastBar.style.setProperty('--top-rule-opacity', 1 - ease(range(fraction, 0, .22)));
+  mastBar.style.setProperty('--mast-progress', progress);
+  mastBar.style.setProperty('--rule-opacity', 1 - ease(range(fraction, 0, .65)));
   if (!mastScrollAnimations.length) {
     mastBar.style.transform = 'translateY(' + openingBarTop * (1 - progress) + 'px)';
     const scale = 1 + (compact / large - 1) * progress;
@@ -613,23 +774,12 @@ function header(t, y) {
       left += fullWidths[i] + gap;
     });
   }
-  if (adapted && enteringFooter && !onDark) {
-    mastScrollEdge = y;
-    mast.classList.add('away');
-  } else if (atFooter || (adapted && onDark) || mastDirection < 0) {
-    mastScrollEdge = y;
-    mast.classList.remove('away');
-  } else if (enteringFooter || t < 2) {
-    mastScrollEdge = y;
-    const assemblyInView = motion.matches || y >= assemblyDistance + bar * 1.25;
-    mast.classList.toggle('away', enteringFooter || (assemblyInView && heroCopyFade(t) >= .91));
-  } else {
-    mastScrollEdge = Math.min(mastScrollEdge, y);
-    if (y - mastScrollEdge >= 36) {
-      mast.classList.add('away');
-      mastScrollEdge = y;
-    }
-  }
+  const movingDown = scrollDirection > 0;
+  const openingScroll = t < 2 && movingDown && !motion.matches;
+  const exit = openingScroll ? ease(range(y, assemblyDistance, assemblyDistance + 100)) : 0;
+  mast.style.setProperty('--mast-exit', exit);
+  mast.classList.toggle('is-opening-scroll', openingScroll);
+  mast.classList.toggle('away', !atFooter && progress === 1 && movingDown && !openingScroll);
   return openingBarTop + bar;
 }
 function setTitleFadeProgress(fade, progress) {
@@ -783,7 +933,7 @@ function timeAt(y) {
 // Page scroll is the single timeline for the rail, the morph and the descent.
 // A horizontal gesture seeks along that same timeline without scrolling into another chapter.
 const planGallery = {last:planCards.length - 1, time:index => firstPlan + index * cardPitch};
-const planPoses = orderedPlans.map(i => ({45:510,75:150,125:330})[catalog.plans[i].m2]);
+const planPoses = orderedPlans.map(i => ({45:morphEnd,75:morphStart,125:morphMiddle})[catalog.plans[i].m2]);
 function planPosition(t) {
   const raw = clamp((t - firstPlan) / cardPitch,0,planGallery.last);
   return motion.matches ? Math.round(raw) : raw;
@@ -1172,15 +1322,27 @@ const interiorLast = interiors.length - 1;
 const interiorThumbFraction = () => adaptiveLayout.matches && width <= 600 ? 28.333 / 75 : isPortraitTablet() ? 58.333 / 145 : 7 / 18;
 const interiorTextFields = [interiorTitle, interiorBody];
 let interiorCopyShown = false;
-let selectedSlide = null, interiorVisualPosition = null;
+let selectedSlide = null;
 $('#interior-count span').textContent = ' — ' + interiors.length;
 interiorSlider.setAttribute('aria-valuemax', interiors.length);
+const interiorZoom = zoomGallery(interiors, interiorCopy, (index, revealCopy) => {
+  for (const node of interiorTextFields) playingCardLines.get(node)?.();
+  const {name, body} = catalog.interiors[index];
+  interiorTitle.textContent = name;
+  interiorBody.textContent = body;
+  interiorNumber.textContent = index + 1;
+  interiorSlider.setAttribute('aria-valuenow', index + 1);
+  interiorSlider.setAttribute('aria-valuetext', (index + 1) + ' of ' + interiors.length + ', ' + name);
+  interiorSlider.style.setProperty('--interior-progress', index / interiorLast);
+  if (revealCopy) revealCardLines(interiorTextFields);
+});
 
 function interior(t) {
   if (t > 14.5 && t < interiorEntry) interiors.slice(0, 3).forEach(loadImage);
-  if (t >= interiorEnd && t < interiorEnd + 2) interiors.slice(-3).forEach(loadImage);
+  if (t >= interiorEnd && t < interiorEnd + 2 && scrollDirection < 0) interiors.slice(-3).forEach(loadImage);
   if (!visible('interiors', t >= interiorEntry && t < interiorEnd)) {
     interiorCopyShown = false;
+    interiorZoom.reset();
     return;
   }
   const entrance = range(t, interiorEntry, interiorArrival);
@@ -1188,31 +1350,11 @@ function interior(t) {
   const exit = referenceTravel(t, interiorExitStart, interiorEnd);
   scenes.interiors.style.transform = 'translate3d(' + (1 - enter) * 100 + '%, ' + -exit * 101 + '%, 0)';
   scenes.interiors.style.opacity = motion.matches ? 1 : referenceFade(exit);
-  const dragging = finger?.axis === 'x' && finger.dragged;
-  const position = dragging ? interiorPosition(t) : interiorGallery.at(t);
-  interiorTrack.classList.toggle('dragging', Boolean(dragging));
-  if (position !== interiorVisualPosition) {
-    interiorVisualPosition = position;
-    interiorTrack.style.transform = 'translate3d(' + (-position * interiorPitch) + 'px,0,0)';
-  }
-  const i = Math.round(position);
-  const changed = i !== interiorIndex;
-  if (changed) {
-    for (const image of interiors.slice(Math.max(0, i - 2), i + 3)) loadImage(image);
-    const {name, body} = catalog.interiors[i];
-    interiorTitle.textContent = name;
-    interiorBody.textContent = body;
-    interiorNumber.textContent = i + 1;
-    interiorSlider.setAttribute('aria-valuenow', i + 1);
-    interiorSlider.setAttribute('aria-valuetext', (i + 1) + ' of ' + interiors.length + ', ' + name);
-    interiors.forEach((image, index) => image.setAttribute('aria-hidden', String(index !== i)));
-    interiorIndex = i;
-  }
   const copyVisible = !textRevealOverlay.open && entrance >= (motion.matches ? .5 : .67);
+  interiorZoom.set(interiorGallery.at(t), copyVisible);
   interiorCopy.style.visibility = copyVisible ? 'visible' : 'hidden';
-  if (copyVisible && (changed || !interiorCopyShown)) revealCardLines(interiorTextFields);
+  if (copyVisible && !interiorCopyShown) revealCardLines(interiorTextFields);
   interiorCopyShown = copyVisible;
-  interiorSlider.style.setProperty('--interior-progress', position / interiorLast);
   interiorCard.style.opacity = reveal(entrance, .47, .77);
   interiorCard.style.setProperty('--divider-reveal', reveal(entrance, .61, .89));
   interiorCard.style.setProperty('--controls-reveal', reveal(entrance, .72, 1));
@@ -1223,6 +1365,16 @@ const wallRate = 215 / 3.9;
 const wallFirstFrame = wallHolds[0][0];
 const wallStops = [];
 let wallEntranceFrame, wallFirstArrival, wallFadeStart, wallEnd;
+let wallEntranceLoad;
+function prepareWallEntrance(signal) {
+  return wallEntranceLoad ??= wall.loadOnline({rangeOnly:true}).then(async () => {
+    const first = Math.round(wallSample(wallEntranceFrame)) - 1;
+    const last = wallSample(wallHolds[0][1] + 2) - 1;
+    await Promise.allSettled([wall.warmRange(first, last, signal), wall.warmStills()]);
+    if (wall.config && !wall.wanted && !signal?.aborted) wall.decodeGroup(first, true);
+    schedule();
+  });
+}
 function wallFrameAt(t) {
   if (t < wallFirstArrival) {
     const progress = range(t, wallStart, wallFirstArrival);
@@ -1262,12 +1414,54 @@ function showWallCard(index) {
   card.setAttribute('aria-hidden', 'false');
   revealCardLines(wallTextFields[index], wait);
 }
+function paintWallLayers(t, opacity) {
+  const upcoming = wallStops.findIndex(stop => t < stop);
+  const group = upcoming < 0 ? wallStops.length - 1 : upcoming;
+  const currentGroupReady = wallLayers.slice(0, wallLayerEnds[group]).every(layer => layer.ready);
+  loadWallLayers(Math.min(group + (currentGroupReady ? 2 : 1), wallStops.length));
+  wallLayerStack.style.opacity = opacity;
+  let readyGroups = 0;
+  for (const [i, end] of wallLayerEnds.entries()) {
+    const layers = wallLayers.slice(wallLayerEnds[i - 1] ?? 0, end);
+    const ready = readyGroups === i && layers.every(layer => layer.ready);
+    if (ready) readyGroups++;
+    const start = i === 0 ? wallStart : wallStops[i-1];
+    const travel = ready ? range(t, start, wallStops[i]) : 0;
+    const progress = motion.matches ? Number(travel >= .5) : surfaceEase(travel);
+    for (const layer of layers) {
+      if (layer.progress === progress) continue;
+      layer.progress = progress;
+      const transform = 'translate3d(-50%,' + ((1 - progress) * height * .7) + 'px,0)';
+      layer.image.style.transform = transform;
+      if (layer.shadow) layer.shadow.style.transform = transform;
+      layer.image.style.opacity = ease(range(progress, .12, .7));
+    }
+  }
+  // The immediately higher layer casts onto this one as the gap closes.
+  for (let index = 1; index < wallLayers.length; index++) {
+    const receiver = wallLayers[index];
+    if (!receiver.shadow) continue;
+    const caster = wallLayers[index - 1];
+    const gap = Math.abs(caster.progress - receiver.progress);
+    const visible = Math.min(+caster.image.style.opacity, +receiver.image.style.opacity);
+    receiver.shadow.style.opacity = visible * (1 - ease(range(gap, 0, .22)));
+  }
+  // Match the authored vertical center as each group joins the stack.
+  const from = wallLayerLifts[Math.max(0, group - 1)];
+  const to = wallLayerLifts[group];
+  const settle = group > 0 && readyGroups > group ? surface(t, wallStops[group - 1], wallStops[group]) : 0;
+  wallLayerStack.style.setProperty('--wall-lift', from + (to - from) * settle);
+  return readyGroups ? wallHolds[readyGroups - 1][1] : 0;
+}
+
 function wallSystem(t) {
   const titleEntry = interiorExitStart + .9 * (interiorEnd - interiorExitStart);
   title('wall-title', t, titleEntry, wallTitleStop - .015, wallTitleExitStart, wallTitleExitEnd);
   const folder = wallFolder;
-  if (t > (compactMedia ? interiorArrival : 24.25) && t < wallStart) wall.set(folder, wallSample(wallEntranceFrame), wallSample(216), false);
-  if (t >= wallEnd && t < wallEnd+.45) wall.set(folder,wallSample(216),wallSample(216),false);
+  const png = usesWallPng();
+  scenes.wall.classList.toggle('with-png-layers', png);
+  if (packagedMedia && t > 24.25 && t < wallStart) wall.set(folder, wallSample(wallEntranceFrame), wallSample(216), false);
+  if (!png && t >= wallEnd && t < wallEnd+.45) wall.set(folder,wallSample(216),wallSample(216),false);
   if (!visible('wall', t >= wallStart && t < wallEnd)) {
     showWallCard(-1);
     return;
@@ -1275,12 +1469,18 @@ function wallSystem(t) {
   const frame = wallFrameAt(t);
   const still = wallHolds.find(([first, last]) => frame >= first && frame <= last);
   const pose = still ? still[0] : motion.matches ? Math.round(frame) : frame;
-  wall.set(folder, wallSample(pose), wallSample(216));
   const rise = surface(t, wallStart, wallFirstArrival);
-  wall.canvas.style.opacity = rise * (motion.matches ? 1 - step(t, wallFadeStart, wallEnd)
+  const opacity = rise * (motion.matches ? 1 - step(t, wallFadeStart, wallEnd)
     : referenceFade(range(t, wallFadeStart, wallEnd)));
-  // Let the painted layer lead the caption even when decoding trails a gesture.
-  const paintedFrame = ((wall.shown?.position ?? -1) + 1) / 2;
+  let paintedFrame;
+  if (png) {
+    paintedFrame = paintWallLayers(t, opacity);
+  } else {
+    wall.set(folder, wallSample(pose), wallSample(216));
+    wall.canvas.style.opacity = opacity;
+    paintedFrame = ((wall.shown?.position ?? -1) + 1) / 2;
+  }
+  // Let the visible materials lead the caption if a file is still decoding.
   const captionFrame = Math.min(frame, paintedFrame);
   const nextCard = t >= wallFadeStart || textRevealOverlay.open
     ? -1 : wallCardStarts.findLastIndex(start => captionFrame >= start);
@@ -1291,66 +1491,56 @@ function wallSystem(t) {
 }
 const buildTextFields = Array.from(buildCopy.children);
 let buildCopyShown = false;
+const buildZoom = zoomGallery(stages, buildCopy, (index, revealCopy) => {
+  for (const node of buildTextFields) playingCardLines.get(node)?.();
+  const {name, kicker, body} = catalog.stages[index];
+  buildTextFields[0].textContent = kicker;
+  buildTextFields[1].textContent = name;
+  buildTextFields[2].textContent = body;
+  buildCount.querySelector('strong').textContent = index + 1;
+  buildSlider.setAttribute('aria-valuenow', index + 1);
+  buildSlider.setAttribute('aria-valuetext', (index + 1) + ' of ' + stages.length + ', ' + name);
+  buildSlider.style.setProperty('--build-progress', index / buildLast);
+  if (revealCopy) revealCardLines(buildTextFields);
+});
 function construction(t) {
   title('build-title', t, wallEnd, Math.min(wallEnd + .41, 31.07), 31.16, 31.72);
   if (t > 29.9 && t < 36.3) stages.forEach(loadImage);
   const filmPosition = step(t, filmArrival, formArrival);
   const adapted = adaptiveLayout.matches;
-  const entering = portrait ? t < filmSweep : filmPosition < filmFrameShare;
-  if (visible('construction', t >= buildEntry && t < (adapted ? formArrival : 37.95))) {
+  if (visible('construction', t >= buildEntry && t < formArrival)) {
     const travel = reveal(t, buildEntry, buildStart);
     // Let the paired panels travel a little farther in the middle and approach
     // the final position more gently. Both endpoints stay exactly in place.
     const entrance = travel + .25 * travel * travel * (1 - travel);
-    buildFrame.hidden = !adapted && !entering;
-    scenes.construction.style.transform = adapted
-      ? 'translate3d(' + (-100 * filmPosition) + '%, ' + (-100 * (1 - entrance)) + '%, 0)'
-      : 'translate3d(' + (100 * (1 - entrance)) + '%, 0, 0)';
+    const x = (adapted ? 0 : 1 - entrance) - filmPosition;
+    const y = adapted ? entrance - 1 : 0;
+    scenes.construction.style.transform = 'translate3d(' + (100 * x) + '%, ' + (100 * y) + '%, 0)';
     const cardReveal = ease(range(entrance, .45, 1));
     buildCard.style.setProperty('--card-overlap', 1 - cardReveal);
     buildCard.inert = entrance < .98 || t > filmArrival;
-    const i = buildAt(t);
-    const changed = i !== buildIndex;
-    if (changed) {
-      buildTrack.style.setProperty('--track-offset', -i * 100 + '%');
-      for (const image of stages.slice(Math.max(0, i - 1), i + 2)) loadImage(image);
-      const {name, kicker, body} = catalog.stages[i];
-      buildCopy.children[0].textContent = kicker;
-      buildCopy.children[1].textContent = name;
-      buildCopy.children[2].textContent = body;
-      buildCount.querySelector('strong').textContent = i + 1;
-      buildSlider.setAttribute('aria-valuenow', i + 1);
-      buildSlider.setAttribute('aria-valuetext', (i + 1) + ' of ' + stages.length + ', ' + name);
-      stages.forEach((image, index) => image.setAttribute('aria-hidden', String(index !== i)));
-      buildIndex = i;
-    }
     const copyVisible = !textRevealOverlay.open && entrance >= .35 && t < formArrival;
+    buildZoom.set(buildAt(t), copyVisible);
     buildCopy.style.visibility = copyVisible ? 'visible' : 'hidden';
-    if (copyVisible && (changed || !buildCopyShown)) revealCardLines(buildTextFields);
+    if (copyVisible && !buildCopyShown) revealCardLines(buildTextFields);
     buildCopyShown = copyVisible;
-    buildSlider.style.setProperty('--build-progress', i / buildLast);
-  } else buildCopyShown = false;
-  if (enquiryDialog.open) renderEnquiry(formArrival, adapted, 1, false);
-  else renderEnquiry(t, adapted, filmPosition, entering);
+  } else {
+    buildCopyShown = false;
+    buildZoom.reset();
+  }
+  if (enquiryDialog.open) renderEnquiry(formArrival, 1);
+  else renderEnquiry(t, filmPosition);
 }
 
-function renderEnquiry(t, adapted, filmPosition, entering) {
+function renderEnquiry(t, filmPosition) {
   if (t > 29.9 && !forestFilm.poster) forestFilm.poster = contactPoster;
   if (t > 34 && !motion.matches) prepareContactFilm();
   const enquiry = visible('enquiry', t >= filmArrival);
   const footerDeparture = range(t, END, END + height / unit);
   loopVideo(forestFilm, enquiry && footerDeparture < 1);
   if (!enquiry) return;
-  // In portrait the incoming video and form travel together, one viewport behind Engineering.
-  scenes.enquiry.style.transform = adapted ? 'translateX(' + (100 * (1 - filmPosition)) + '%)' : '';
-  // Other layouts clip the incoming video to the Engineering photo.
-  filmWindow.style.clipPath = !adapted && entering
-    ? (!portrait && buildFrame.style.clipPath) || 'inset(0 round var(--radius))' : '';
-  const entry = portrait ? step(t, filmArrival, filmSweep) : clamp(filmPosition / filmFrameShare);
-  const sweep = portrait ? step(t, filmSweep, formArrival) : range(filmPosition, filmFrameShare, 1);
-  filmWindow.style.setProperty('--film-enter', 1 - entry);
-  filmWindow.style.setProperty('--film-sweep', sweep);
-  contactForm.style.visibility = adapted || !entering ? 'visible' : 'hidden';
+  // The two scenes move left together, with a shared seam one viewport apart.
+  scenes.enquiry.style.transform = 'translateX(' + (100 * (1 - filmPosition)) + '%)';
   contactForm.inert = t < formArrival;
 }
 function render() {
@@ -1455,9 +1645,6 @@ function measure() {
   const interiorGap = adaptiveLayout.matches ? (width <= 600 ? 10 : 10 * width / 768) : Math.max(6, width * 10 / 1920);
   interiorFrame.style.setProperty('--interior-gap', interiorGap + 'px');
   interiorSlider.style.setProperty('--thumb-height', interiorThumbFraction() * 100 + '%');
-  interiorPitch = width - interiorGap;
-  interiorTrack.style.setProperty('--interior-pitch', interiorPitch + 'px');
-  interiorVisualPosition = null;
   const bar = $('.bar').getBoundingClientRect();
   const compact = $('.compact-wordmark img').getBoundingClientRect();
   barHeight = bar.height;
@@ -1478,14 +1665,13 @@ function measure() {
   // The first layer starts off-screen and rises 36 source pixels per authored
   // frame. Begin at the visible edge; desktop and portrait crop it differently.
   wallEntranceFrame = clamp(1.25 + (2555 - wallBottom) / 36, 1, wallFirstFrame - 1);
-  // Keep the final pose and chapter handoff at their authored scroll positions.
-  // Share the distance saved on the first rise across the three assemblies.
+  // Keep the first reveal at its existing position and shorten the remaining assemblies.
   const originalLead = wallTitleExitEnd + overlapSpan + .34 - wallStart;
   wallFirstArrival = wallStart + originalLead * .47;
   const layerCenter = ([first, last]) => (first + last) / 2;
   const firstCenter = layerCenter(wallHolds[0]);
   const lastCenter = layerCenter(wallHolds.at(-1));
-  const assemblySpan = (lastCenter - firstCenter) / wallRate + (wallStart + originalLead - wallFirstArrival);
+  const assemblySpan = ((lastCenter - firstCenter) / wallRate + (wallStart + originalLead - wallFirstArrival)) * .86;
   wallHolds.forEach((hold, index) => {
     const share = (layerCenter(hold) - firstCenter) / (lastCenter - firstCenter);
     wallStops[index] = wallFirstArrival + share * assemblySpan;
@@ -1511,7 +1697,6 @@ function measure() {
     seekPage(scrollAt(previousTime));
   }
   schedule();
-  if (menu.open) requestAnimationFrame(placeMenuHeader);
 }
 function cancelPageScroll() {
   selectedSlide = null;
@@ -1543,7 +1728,7 @@ function setupPageScroll() {
       if (event.type !== 'wheel') return true;
       if (loadingMedia || !event.cancelable ||
           event.ctrlKey || event.metaKey || event.shiftKey || Math.abs(deltaX) > Math.abs(deltaY) ||
-          textRevealOverlay.open || menu.open || enquiryDialog.open || privacy.open) return false;
+          textRevealOverlay.open || menu.open || enquiryDialog.open) return false;
       selectedSlide = null;
       return true;
     }
@@ -1605,41 +1790,7 @@ window.addEventListener('popstate', () => {
   if (target?.classList.contains('anchor')) requestAnimationFrame(() => landOnChapter(target));
 });
 const menuButton = $('#menu-button');
-const menuTop = menu.querySelector('.menu-top');
-const mastDiscuss = mastBar.querySelector('[aria-controls="enquiry-dialog"]');
-const mastDiscussSuffix = mastDiscuss.querySelector('.desktop-word');
-const menuDiscussSuffix = menuTop.querySelector('.desktop-word');
-const mastWordmark = mastBar.querySelector('.compact-wordmark img');
 const menuEnterDuration = 360;
-function placeMenuHeader() {
-  const trigger = menuButton.getBoundingClientRect();
-  const triggerText = menuButton.querySelector('.menu-label').getBoundingClientRect();
-  const discuss = mastDiscuss.getBoundingClientRect();
-  const mark = mastWordmark.getBoundingClientRect();
-  const text = getComputedStyle(mastDiscuss);
-  const suffix = getComputedStyle(mastDiscussSuffix);
-  const row = trigger.top + trigger.height / 2;
-  const compact = mast.classList.contains('is-compact');
-  const values = {
-    'head-extra': Math.max(0, row - 25) + 'px',
-    'row-center': row + 'px',
-    'close-left': trigger.left + 'px',
-    'close-width': trigger.width + 'px',
-    'close-icon-x': (triggerText.left + triggerText.width / 2 - trigger.left) + 'px',
-    'discuss-left': discuss.left + 'px',
-    'discuss-width': discuss.width + 'px',
-    'control-height': discuss.height + 'px',
-    'control-font': text.fontSize,
-    'control-leading': text.lineHeight,
-    'control-spacing': text.letterSpacing,
-    'mark-center': (mark.left + mark.width / 2) + 'px',
-    'mark-y': (compact ? mark.top + mark.height / 2 : row) + 'px',
-    'suffix-width': mastDiscussSuffix.getBoundingClientRect().width + 'px',
-    'suffix-opacity': suffix.opacity
-  };
-  menuDiscussSuffix.hidden = suffix.display === 'none';
-  for (const [property, value] of Object.entries(values)) menu.style.setProperty('--menu-' + property, value);
-}
 const menuItems = [...menu.querySelectorAll('.numbered a, .menu-bottom')];
 const menuCopyLines = menu.querySelectorAll('.menu-copy-mask > span');
 let menuItemMotions = [];
@@ -1656,7 +1807,6 @@ function openMenu() {
     return;
   }
   resetScrollInput();
-  placeMenuHeader();
   menu.showModal();
   menuButton.setAttribute('aria-expanded','true');
   if (motion.matches || !menu.animate) return;
@@ -1779,7 +1929,7 @@ function resetScrollInput() {
 // One trackpad stroke can emit a long tail after the slide has landed.
 let wheelStroke = null;
 window.addEventListener('wheel', event => {
-  if (loadingMedia || textRevealOverlay.open || menu.open || enquiryDialog.open || privacy.open ||
+  if (loadingMedia || textRevealOverlay.open || menu.open || enquiryDialog.open ||
       event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey || event.shiftKey ||
       Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
       event.target.closest?.('dialog, input, textarea, select, [contenteditable]')) return;
@@ -1810,7 +1960,7 @@ function queueGallerySettle() {
   const gallery = scrollGalleries.find(g => scrollY >= slideY(g, 0) && scrollY <= slideY(g, g.last));
   if (!gallery) return;
   gallerySettleTimer = setTimeout(() => {
-    if (loadingMedia || document.hidden || pointerHeld || finger || menu.open || enquiryDialog.open || privacy.open) return;
+    if (loadingMedia || document.hidden || pointerHeld || finger || menu.open || enquiryDialog.open) return;
     if (pageScroll?.isSmooth) {
       queueGallerySettle();
       return;
@@ -1848,7 +1998,7 @@ window.addEventListener('keydown', event => {
       event.target.closest?.('input, textarea, select, [contenteditable]') ||
       !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) return;
   const direction = {ArrowUp:-1, PageUp:-1, ArrowDown:1, PageDown:1, ' ':event.shiftKey ? -1 : 1}[event.key];
-  if (direction && !loadingMedia && !textRevealOverlay.open && !menu.open && !enquiryDialog.open && !privacy.open &&
+  if (direction && !loadingMedia && !textRevealOverlay.open && !menu.open && !enquiryDialog.open &&
       !event.target.closest?.('button, a, [role="slider"]')) {
     const y = selectedSlide ? slideY(selectedSlide.gallery, selectedSlide.slide) : scrollY;
     const next = galleryStep(y, direction);
@@ -1883,10 +2033,6 @@ function handleGallerySwipe(event) {
   }
   if (!finger.interior || finger.axis !== 'x' || (!finger.dragged && Math.abs(dx) < touchStepThreshold)) return;
   if (event.cancelable) event.preventDefault();
-  if (!finger.dragged) {
-    const transform = getComputedStyle(interiorTrack).transform;
-    finger.position = transform === 'none' ? 0 : clamp(-new DOMMatrixReadOnly(transform).m41 / interiorPitch, 0, interiorLast);
-  }
   finger.dragged = true;
   if (releasing) {
     const direction = Math.abs(dx) >= touchStepThreshold ? Math.sign(dx) : 0;
@@ -1894,7 +2040,7 @@ function handleGallerySwipe(event) {
       : direction < 0 ? Math.ceil(finger.position) - 1 : Math.round(finger.position);
     selectGallery(interiorGallery, target);
   } else {
-    const position = clamp(finger.position + clamp(dx / interiorPitch, -1, 1), 0, interiorLast);
+    const position = clamp(finger.position + clamp(dx / width, -1, 1), 0, interiorLast);
     seekPage(scrollAt(interiorTime(position)));
   }
 }
@@ -2055,16 +2201,10 @@ function restoreEnquiry() {
 enquiryDialog.addEventListener('close', () => {
   if (!enquiryDialog.open && enquiryDialogContent.contains(scenes.enquiry)) restoreEnquiry();
 });
-const privacy = $('#privacy');
-$('#privacy-button').onclick = () => { resetScrollInput(); privacy.showModal(); };
-privacy.querySelector('button').onclick = () => dismissDialog(privacy);
-for (const dialog of [enquiryDialog, privacy]) {
-  dialog.addEventListener('cancel', event => {
-    event.preventDefault();
-    dismissDialog(dialog);
-  });
-}
-privacy.addEventListener('close', queueGallerySettle);
+enquiryDialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  dismissDialog(enquiryDialog);
+});
 const formStatus = $('#form-status');
 const enquiryDraft = $('#enquiry-draft');
 const enquiryIntro = $('#enquiry-intro');
@@ -2263,9 +2403,8 @@ landscapePlans.addEventListener('change', measure);
 document.addEventListener('visibilitychange', schedule);
 motion.addEventListener('change', () => { measureMastMotion(); measureOpeningMotion(); schedule(); });
 observeSmoothCorners(all([
-  '.plan-card', '.plan-stats > div', '.drawing', '#interior-images .slide-image', '.interior-card',
-  '.wall-card', '.process-frame', '.process-card', '.contact-film', '#enquiry-form',
-  '#privacy'
+  '.plan-card', '.plan-stats > div', '.drawing', '#interior-images', '.interior-card',
+  '.wall-card', '.process-frame', '.process-card', '.contact-film', '#enquiry-form'
 ].join(',')));
 observeSmoothCorners(all('#enquiry-form input, #enquiry-form textarea, #enquiry-form button[type=submit]'),
   adaptiveLayout);
@@ -2281,13 +2420,13 @@ function prepareOnlineMedia(t) {
     const openingReady = !openingVillage || openingVillage.meta || openingVillage.failed;
     if (openingReady && touchViewport.matches && !house.loading)
       house.loadOnline({streamOnApproach:true, rangeOnly:houseUsesRanges});
-    if (!village.loading && openingReady && (!touchViewport.matches || house.bytes || house.video || house.failed ||
-        house.downloadFinished || (houseUsesRanges && house.meta)))
+    if (!village.loading && openingReady && (!touchViewport.matches || house.bytes || house.video ||
+        house.failed || house.downloadFinished || (houseUsesRanges && house.meta)))
       village.loadOnline({blocking:true});
   }
   if (t > .18 && t < 6.2 && !scenes.panorama.style.getPropertyValue('--panorama-poster')) {
-    loadImage($('.village-still img'));
-    scenes.panorama.style.setProperty('--panorama-poster', `url("${sequenceAsset(villageFolder, 1, 'jpg')}")`);
+    if (adaptiveLayout.matches) loadImage($('.village-still img'));
+    scenes.panorama.style.setProperty('--panorama-poster', `url("${villagePoster}")`);
   }
   if (!house.loading && t > (touchViewport.matches ? .18 : 3.2) && t < 18.15)
     house.loadOnline({streamOnApproach:touchViewport.matches, rangeOnly:houseUsesRanges});
@@ -2298,12 +2437,14 @@ function prepareOnlineMedia(t) {
     }
     if (!field.style.getPropertyValue('--facade-atlas')) {
       field.style.setProperty('--facade-atlas', `url("${facadePoster}")`);
-      facadePose.loadOnline();
+      facadePose.loadOnline({rangeOnly:facadeUsesRanges});
     }
   }
-  if (!wall.loading && t > (compactMedia ? interiorArrival : 20.2) && t < 31.5) {
-    // Give the phone's first visible layer priority over the rest of its movie.
-    wall.loadOnline({rangeOnly:compactMedia});
+  if (t > interiorExitStart - 1.5 && t < wallFirstArrival) {
+    if (usesWallPng()) loadWallLayers(1);
+    else prepareWallEntrance();
+  } else if (!usesWallPng() && !wall.loading && t >= wallFirstArrival && t < wallEnd) {
+    wall.loadOnline({rangeOnly:true});
   }
 }
 
@@ -2313,7 +2454,7 @@ function pageMedia() {
     ...house.paths(),
     ...facadePose.paths(),
     ...wall.paths(wallFolder, wallSample(216)),
-    facadePoster, sequenceAsset(villageFolder,1,'jpg'),
+    facadePoster, villagePoster,
     ...(!motion.matches ? [contactVideo] : [])
   ]);
 }
@@ -2346,17 +2487,35 @@ async function warmOpening(onProgress, signal) {
   images.forEach(loadImage);
   if (t >= filmArrival) forestFilm.poster = contactPoster;
   const work = Promise.allSettled([...images.map(image => image.decode()), ...openingFonts()]);
-  const film = t < 4.25 ? openingVillage : t < 13.86 ? house : t < 16.85 ? facadePose
-    : t >= wallStart && t < wallEnd ? wall : null;
+  const film = t < 4.25 ? openingVillage : t < 13.86 ? house : t < 16.85 ? facadePose : null;
+  const wallEntry = t >= wallStart && t < wallFirstArrival;
+  const wallTitle = t >= wallTitleStop - .02 && t < wallStart;
+  let wallMedia;
+  if (usesWallPng() && (wallTitle || (t >= wallStart && t < wallEnd))) {
+    const ready = loadWallLayers(1);
+    if (!wallTitle) wallMedia = ready;
+  } else if (wallTitle) {
+    prepareWallEntrance(signal);
+  } else if (wallEntry) {
+    // Bound the wait when restoring a position with the wall already visible.
+    let timer;
+    wallMedia = Promise.race([
+      prepareWallEntrance(signal),
+      new Promise(resolve => { timer = setTimeout(resolve, 1500); })
+    ]).finally(() => clearTimeout(timer));
+  } else if (t >= wallFirstArrival && t < wallEnd) {
+    wallMedia = wall.loadOnline({rangeOnly:true});
+  }
   // The opening film must already be local when the first scroll arrives.
   // Farther scenes fetch on approach and do not compete for startup bandwidth.
-  let imageProgress = 0, filmProgress = film ? 0 : 1;
+  let imageProgress = 0, filmProgress = film || wallMedia ? 0 : 1;
   const update = () => onProgress(.15 * imageProgress + .85 * filmProgress);
+  const rangeOnly = (film === house && houseUsesRanges) || (film === facadePose && facadeUsesRanges);
   await Promise.all([
     work.then(() => { imageProgress = 1; update(); }),
-    film?.loadOnline({blocking:film !== house || !houseUsesRanges, rangeOnly:film === house && houseUsesRanges,
-      signal, progress:fraction => { filmProgress = fraction; update(); }})
-      .finally(() => { filmProgress = 1; update(); })
+    (wallMedia ?? film?.loadOnline({blocking:!rangeOnly, rangeOnly, signal,
+      progress:fraction => { filmProgress = fraction; update(); }}))
+      ?.finally(() => { filmProgress = 1; update(); })
   ]);
   if (film && !signal.aborted && film.bytes && film.config) film.decodeGroup(0);
 }
@@ -2388,7 +2547,7 @@ async function warmMedia(onProgress, signal) {
 
   const [atlasUrl, panoramaUrl, filmUrl] = await Promise.all([
     mediaSource(facadePoster),
-    mediaSource(sequenceAsset(villageFolder, 1, 'jpg')),
+    mediaSource(villagePoster),
     motion.matches ? null : prepareContactFilm()
   ]);
   field.style.setProperty('--facade-atlas', 'url("' + atlasUrl + '")');
@@ -2450,7 +2609,9 @@ function startPreloader() {
     // A direct link may start at any pose. Let that canvas paint under the loader.
     const until = performance.now() + 1200;
     function revealWhenPainted() {
-      if (frameSequences.some(sequence => sequence.wanted && !sequence.shown) && performance.now() < until) {
+      const waitingForVisibleFrame = frameSequences.some(sequence =>
+        sequence.wanted && !sequence.shown && (sequence !== wall || current >= wallStart));
+      if (waitingForVisibleFrame && performance.now() < until) {
         requestAnimationFrame(revealWhenPainted);
       } else ready = 100;
     }

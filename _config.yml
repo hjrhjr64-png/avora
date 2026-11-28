@@ -1,0 +1,9 @@
+# The hosted site reads the direct house MP4 tracks. Keep the old frame sets in Git for offline builds.
+exclude:
+  - assets/models/orbit
+  - assets/models/orbit-detail
+  - assets/models/morph
+  - assets/models/morph-detail
+  - assets/models/morph-intermediate
+  - assets/models/morph-detail-intermediate
+  - assets/models/morph-hd-detail
