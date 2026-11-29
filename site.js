@@ -531,16 +531,42 @@ const nativeHouse = !packagedMedia;
 const desktopMaster = !compactMedia && !tabletDevice && !landscapeHandset && !landscapePlans.matches && !adaptiveLayout.matches;
 const onlineDetail = desktopMaster ? 'retina' : detailProfile;
 const houseUsesRanges = nativeHouse && onlineDetail === 'retina' && !tabletDevice && !landscapeHandset;
+// Older iPads can decode still images without WebCodecs. Buffer compressed
+// bytes, then let FrameSequence decode only the handful of visible neighbours.
+function tabletStills(name, extension, sample) {
+  const folder = scrubPath(name, 'ipad-stills');
+  let bytes, offsets, loading;
+  return {
+    asset:(scene, index) => sequenceAsset(folder, sample(scene, index), extension),
+    warm() {
+      loading ??= fetch(folder + '.bin').then(async response => {
+        if (!response.ok) throw new Error('Unavailable still sequence');
+        const buffer = await response.arrayBuffer();
+        const indexBytes = new DataView(buffer).getUint32(0, true);
+        const table = new Uint32Array(buffer, 0, indexBytes / 4);
+        if (table[table.length - 1] !== buffer.byteLength) throw new Error('Incomplete still sequence');
+        bytes = new Blob([buffer]);
+        offsets = table.slice();
+      }).catch(() => {});
+    },
+    source(path) {
+      if (!bytes) return path;
+      const index = Number(path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.'))) - 1;
+      const frame = bytes.slice(offsets[index], offsets[index + 1], 'image/' + (extension === 'jpg' ? 'jpeg' : 'webp'));
+      return URL.createObjectURL(frame);
+    }
+  };
+}
 const houseCanvas = $('#house-sequence');
 function createHouseFilm(profile, codecFallbacks) {
   return new ScrubFilm(houseCanvas, {
     path:scrubPath(nativeHouse ? 'house-dense' : 'house', profile), matte:'below',
     preferImageFallback:tabletDevice, codecFallbacks,
     offset:folder => folder === morphFolder ? morphStart : 0,
-    fallback:tabletDevice ? {asset:(folder,index) => {
+    fallback:tabletDevice ? tabletStills('house','webp',(folder,index) => {
       const pose = index - 1 + (folder === morphFolder ? morphStart : 0);
-      return sequenceAsset('assets/scrub/house-ipad-stills', 1 + Math.round(pose / 3));
-    }} : packagedMedia ? {asset:(folder,index) => {
+      return 1 + Math.round(pose / 3);
+    }) : packagedMedia ? {asset:(folder,index) => {
       if (folder === orbitFolder) return sequenceAsset(compactMedia ? folder : folder+'-detail',index);
       return interleavedAsset(compactMedia ? folder : folder+'-detail',index);
     }} : false
@@ -561,8 +587,7 @@ const facadeUsesRanges = !packagedMedia && standardFacadeDetail === 'retina';
 function createFacadeFilm(profile) {
   return new ScrubFilm(facadeCanvas, {
     path:scrubPath(packagedMedia ? 'facades' : 'facades-dense',profile), draw:drawFacade, preferImageFallback:tabletDevice,
-    fallback:tabletDevice ? {asset:(_,index) =>
-      sequenceAsset('assets/scrub/facades-ipad-stills', 1 + Math.round((index - 1) / facadeSamples), 'jpg')}
+    fallback:tabletDevice ? tabletStills('facades','jpg',(_,index) => 1 + Math.round((index - 1) / facadeSamples))
       : packagedMedia ? {asset:(folder,index) => interleavedAsset(folder,index,facadeSamples),
       companionAsset:(_,index) => sequenceAsset(models+'facade-center',index)} : false
   });

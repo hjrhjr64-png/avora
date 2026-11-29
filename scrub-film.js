@@ -517,6 +517,7 @@ class ScrubFilm {
     } catch {
       if (this.preferImageFallback) {
         this.meta = m;
+        this.fallback.warm();
         this.failed = true;
         return;
       }
@@ -713,6 +714,7 @@ class ScrubFilm {
     this.release();
     this.config = null;
     if (this.preferImageFallback) {
+      this.fallback.warm();
       this.failed = true;
       schedule();
       return;
@@ -816,8 +818,8 @@ class ScrubFilm {
     // A missing film/index can still display the authored WebP/JPEG sequence.
     if (!this.images)
       this.images = new FrameSequence(document.createElement('canvas'), schedule, {
-        ...this.fallback,
         source: mediaSource,
+        ...this.fallback,
         draw: () => {}
       });
     this.images.set(folder, position, total, paint);
