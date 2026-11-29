@@ -1787,6 +1787,7 @@ function render() {
   interior(current);
   wallSystem(current);
   construction(current);
+  if (wheelStroke?.exitDelta) releaseGalleryExit();
   frameSequences.forEach(sequence => sequence.endRender());
   house.endRender();
   facadePose.endRender();
@@ -2159,6 +2160,62 @@ function resetScrollInput() {
 
 // One trackpad stroke can emit a long tail after the slide has landed.
 let wheelStroke = null;
+function continuesWheelStroke(stroke, delta, now, deltaMode) {
+  const gap = now - stroke.last;
+  const amount = Math.abs(delta);
+  const same = Math.sign(delta) === stroke.direction;
+  const approaching = slideInFlight();
+  const paused = gap >= 65;
+  // A spaced, uniform wheel detent can arrive before the photo animation ends.
+  const tick = same && !stroke.hasTail && !approaching && (
+    (amount === stroke.amount && (deltaMode === 1 || (gap >= 40 && amount >= 40))) ||
+    (gap >= 90 && amount >= stroke.peak && amount <= stroke.peak * 1.15)
+  );
+  const rising = same && stroke.decayed && amount > stroke.amount;
+  // A second, gentler flick grows from the trough, even after a much stronger first flick.
+  const renewed = rising && (
+    amount >= Math.max(18, stroke.peak * .65, stroke.amount * 2.5) ||
+    (paused && amount >= Math.max(6, stroke.amount * 2)) ||
+    (stroke.riseFrom != null && amount >= Math.max(6, stroke.riseFrom * 2, stroke.riseFrom + 4))
+  );
+  // Confirm a small reversal with a second packet so a solitary recoil stays in the tail.
+  const reversed = !same && (amount >= Math.max(24, stroke.peak * .55) ||
+    (paused && amount >= Math.max(8, stroke.amount * 2)) ||
+    (stroke.opposite > 0 && stroke.opposite + amount >= 8));
+  const settling = approaching && same && amount <= stroke.peak;
+  const delayed = gap < 400 && same && stroke.decayed && amount <= Math.min(stroke.amount, stroke.peak * .25);
+  if (tick || renewed || reversed || (gap >= 180 && !settling && !delayed)) return false;
+  stroke.hasTail = true;
+  stroke.last = now;
+  // Only arm the gentle restart after a pause or a nearly stopped tail.
+  if (same && paused) stroke.riseFrom = Math.min(stroke.amount, amount);
+  else if (!rising) stroke.riseFrom = null;
+  else if (stroke.amount <= 4) stroke.riseFrom ??= stroke.amount;
+  stroke.opposite = same ? 0 : (stroke.opposite || 0) + amount;
+  if (same) {
+    stroke.peak = Math.max(stroke.peak, amount);
+    stroke.decayed ||= amount < stroke.peak * .4 || (paused && amount <= stroke.amount);
+    stroke.amount = amount;
+  }
+  return true;
+}
+
+function releaseGalleryExit() {
+  const stroke = wheelStroke;
+  const {gallery, slide} = stroke.step;
+  const atEdge = Math.abs(scrollY - slideY(gallery, slide)) <= 1;
+  if (document.hidden || performance.now() - stroke.last > 1500 || (!atEdge && !slideInFlight())) {
+    wheelStroke = null;
+    return;
+  }
+  const slider = gallery === interiorGallery ? interiorSlider : buildSlider;
+  if (!atEdge || Number(slider.getAttribute('aria-valuenow')) !== slide + 1) return;
+  wheelStroke = null;
+  const distance = clamp(stroke.exitDelta, -height, height);
+  if (pageScroll) pageScroll.scrollTo(scrollY + distance);
+  else window.scrollBy({top:distance, behavior:'instant'});
+}
+
 window.addEventListener('wheel', event => {
   if (loadingMedia || textRevealOverlay.open || menu.open || enquiryDialog.open ||
       event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey || event.shiftKey ||
@@ -2169,39 +2226,21 @@ window.addEventListener('wheel', event => {
   const amount = Math.abs(delta);
   const direction = Math.sign(delta);
   const previous = wheelStroke;
-  if (previous) {
-    const gap = now - previous.last;
-    const sameDirection = direction === previous.direction;
-    // A gap inside a stream of decaying packets is still part of that flick.
-    // A slower packet after a pause can still be inertia, especially while
-    // the page is approaching the first visible slide from outside the gallery.
-    const approachingSlide = slideInFlight();
-    const newTick = sameDirection && !previous.hasTail && !approachingSlide && gap >= 90 &&
-      amount >= previous.peak && amount <= previous.peak * 1.15;
-    const renewed = sameDirection && previous.decayed &&
-      amount >= Math.max(18, previous.peak * .65, previous.amount * 2.5);
-    const reversed = !sameDirection && amount >= Math.max(24, previous.peak * .55);
-    const settlingTail = approachingSlide && sameDirection && amount <= previous.peak;
-    // A small, still-shrinking interior packet can arrive late after the slide lands.
-    const delayedTail = previous.step.gallery === interiorGallery && sameDirection && previous.decayed &&
-      gap < 400 && amount <= previous.amount && amount <= previous.peak * .25;
-    if ((gap < 180 || settlingTail || delayedTail) && !newTick && !renewed && !reversed) {
-      previous.hasTail = true;
-      if (sameDirection) {
-        previous.peak = Math.max(previous.peak, amount);
-        previous.decayed ||= amount < previous.peak * .4;
-        previous.amount = amount;
-      }
-      previous.last = now;
-      event.preventDefault();
-      return;
-    }
+  if (previous?.exitDelta && previous.direction === direction && now - previous.last < 1500) {
+    previous.exitDelta += delta;
+    schedule();
+    event.preventDefault();
+    return;
+  }
+  if (previous && continuesWheelStroke(previous, delta, now, event.deltaMode)) {
+    event.preventDefault();
+    return;
   }
   const y = selectedSlide ? slideY(selectedSlide.gallery, selectedSlide.slide) : scrollY;
   const next = galleryStep(y, delta);
   wheelStroke = null;
   if (!next) {
-    // Let the selected boundary photo come into view before exiting the block.
+    // Keep a distinct exit gesture until the boundary photo is visible.
     const step = previous?.step;
     if (step && direction === previous.direction && now - previous.selectedAt < 1500) {
       const edge = direction > 0 ? step.gallery.last : 0;
@@ -2209,7 +2248,8 @@ window.addEventListener('wheel', event => {
       if (step.slide === edge && Math.abs(y - slideY(step.gallery, edge)) < 1 &&
           Number(slider.getAttribute('aria-valuenow')) !== edge + 1) {
         event.preventDefault();
-        wheelStroke = {...previous, last:now, amount, peak:amount, hasTail:false, decayed:false};
+        wheelStroke = {step, selectedAt:previous.selectedAt, last:now, direction, amount, peak:amount, exitDelta:delta};
+        schedule();
       }
     }
     return;
