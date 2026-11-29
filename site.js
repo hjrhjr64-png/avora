@@ -1951,16 +1951,11 @@ window.addEventListener('popstate', () => {
   if (target?.classList.contains('anchor')) requestAnimationFrame(() => landOnChapter(target));
 });
 const menuButton = $('#menu-button');
-const menuEnterDuration = 360;
-const menuItems = [...menu.querySelectorAll('.numbered a, .menu-bottom')];
-const menuCopyLines = menu.querySelectorAll('.menu-copy-mask > span');
-let menuItemMotions = [];
+const menuPanel = $('.menu-panel');
+const menuClipped = 'inset(0 0 100% 0 round var(--menu-radius))';
+const menuRevealed = 'inset(0 0 0% 0 round var(--menu-radius))';
 let menuMotion, menuDestination = null, menuClosing = false;
-function clearMenuMotion() {
-  menuMotion?.cancel();
-  menuItemMotions.forEach(animation => animation.cancel());
-  menuItemMotions = [];
-}
+
 function openMenu() {
   if (menu.open) return;
   if (menuClosing) {
@@ -1968,33 +1963,24 @@ function openMenu() {
     return;
   }
   resetScrollInput();
+  menuPanel.scrollTop = 0;
   menu.showModal();
   menuButton.setAttribute('aria-expanded','true');
-  if (motion.matches || !menu.animate) return;
-  menuMotion = menu.animate([{opacity:0}, {opacity:1}],
-    {duration:menuEnterDuration, easing:'cubic-bezier(.22,.75,.23,1)'});
-  menuItemMotions = menuItems.map((item, index) => item.animate([
-    {opacity:0, transform:'translateY(8px)'},
-    {opacity:1, transform:'translateY(0)'}
-  ], {duration:300, delay:menuEnterDuration + index * 100, easing:'ease-out', fill:'backwards'}));
-  menuCopyLines.forEach((line, index) => {
-    menuItemMotions.push(line.animate([
-      {transform:'translateY(105%)'}, {transform:'translateY(0)'}
-    ], {duration:540, delay:menuEnterDuration + index * 75, easing:'cubic-bezier(.22,.75,.23,1)', fill:'backwards'}));
-  });
+  if (motion.matches || !menuPanel.animate) return;
+  menuMotion = menuPanel.animate([{clipPath:menuClipped}, {clipPath:menuRevealed}],
+    {duration:520, easing:'cubic-bezier(.18,.72,.22,1)'});
 }
 menuButton.addEventListener('click', openMenu);
+
 function closeMenu() {
   if (!menu.open || menuClosing) return;
   menuClosing = true;
-  if (motion.matches || !menu.animate) return menu.close();
+  if (motion.matches || !menuPanel.animate) return menu.close();
   menu.classList.add('menu-closing');
-  const {opacity} = getComputedStyle(menu);
-  menuItemMotions.forEach(animation => {
-    if (animation.playState === 'running') animation.pause();
-  });
+  const {clipPath} = getComputedStyle(menuPanel);
   menuMotion?.cancel();
-  menuMotion = menu.animate([{opacity}, {opacity:0}], {duration:260, easing:'ease-in', fill:'forwards'});
+  menuMotion = menuPanel.animate([{clipPath}, {clipPath:menuClipped}],
+    {duration:290, easing:'cubic-bezier(.4,0,.2,1)', fill:'forwards'});
   menuMotion.finished.then(() => menu.close(), () => {});
 }
 $('#close-menu').addEventListener('click', closeMenu);
@@ -2008,19 +1994,19 @@ menu.addEventListener('close', () => {
   const destination = menuDestination;
   menuClosing = false;
   menuDestination = null;
-  clearMenuMotion();
+  menuMotion?.cancel();
   menu.classList.remove('menu-closing');
   menuButton.setAttribute('aria-expanded','false');
   if (destination) visitChapter(destination);
   else if (restoreFocus) menuButton.focus({preventScroll:true});
 });
 menu.addEventListener('click', event => {
-  if (event.target === menu && event.clientY > menu.getBoundingClientRect().bottom) closeMenu();
+  if (event.target === menu) closeMenu();
 });
 motion.addEventListener('change', () => {
   if (!motion.matches) return;
   if (menuClosing) menu.close();
-  else clearMenuMotion();
+  else menuMotion?.cancel();
 });
 document.addEventListener('click', e => {
   const anchor = e.target.closest('a[href^="#"]');
@@ -2107,7 +2093,7 @@ window.addEventListener('wheel', event => {
       Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
       event.target.closest?.('dialog, input, textarea, select, [contenteditable]')) return;
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
-  const now = performance.now();
+  const now = event.timeStamp;
   const amount = Math.abs(delta);
   const direction = Math.sign(delta);
   const previous = wheelStroke;
@@ -2115,13 +2101,16 @@ window.addEventListener('wheel', event => {
     const gap = now - previous.last;
     const sameDirection = direction === previous.direction;
     // A gap inside a stream of decaying packets is still part of that flick.
-    // Isolated wheel ticks and deliberate acceleration can start a new step.
-    const newTick = sameDirection && !previous.hasTail && gap >= 90 &&
-      amount >= previous.amount * .85 && amount <= previous.peak * 1.15;
+    // A slower packet after a pause can still be inertia, especially while
+    // the page is approaching the first visible slide from outside the gallery.
+    const approachingSlide = slideInFlight();
+    const newTick = sameDirection && !previous.hasTail && !approachingSlide && gap >= 90 &&
+      amount >= previous.peak && amount <= previous.peak * 1.15;
     const renewed = sameDirection && previous.decayed &&
       amount >= Math.max(18, previous.peak * .65, previous.amount * 2.5);
     const reversed = !sameDirection && amount >= Math.max(24, previous.peak * .55);
-    if (gap < 180 && !newTick && !renewed && !reversed) {
+    const settlingTail = approachingSlide && sameDirection && amount <= previous.peak;
+    if ((gap < 180 || settlingTail) && !newTick && !renewed && !reversed) {
       previous.hasTail = true;
       if (sameDirection) {
         previous.peak = Math.max(previous.peak, amount);
