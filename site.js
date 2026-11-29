@@ -2940,20 +2940,22 @@ function startPreloader() {
     document.body.classList.add('intro-ready');
     overlay.removeEventListener('close', startTextReveals);
     startTextReveals();
-    // The centered rectangle fits inside the SVG aperture, including its rounded corners.
-    const coverScale = () => Math.max(innerWidth / (mark.offsetWidth * .69), innerHeight / (mark.offsetHeight * .56));
-    let zoom = coverScale();
-    const first = {transform:'scale(1)', offset:0};
-    const last = () => ({transform:'scale(' + zoom + ')', offset:1});
+    // Resize the SVG viewport so each frame paints the logo path at its displayed resolution.
+    const bounds = mark.getBoundingClientRect();
+    const aspect = bounds.width / bounds.height;
+    const coverWidth = () => Math.max(innerWidth / .69, innerHeight * aspect / .56);
+    let width = coverWidth();
+    const first = {width:bounds.width + 'px', offset:0};
+    const last = () => ({width:width + 'px', offset:1});
     const exit = mark.animate([first, last()], {
       duration:exitDuration, easing:'cubic-bezier(.48,0,.36,1)', fill:'forwards'
     });
     function extendReveal() {
-      const required = coverScale();
-      if (required <= zoom) return;
+      const required = coverWidth();
+      if (required <= width) return;
       const progress = exit.effect.getComputedTiming().progress;
-      const here = {transform:getComputedStyle(mark).transform, offset:progress};
-      zoom = required;
+      const here = {width:getComputedStyle(mark).width, offset:progress};
+      width = required;
       exit.effect.setKeyframes(progress > 0 && progress < 1 ? [first, here, last()] : [first, last()]);
     }
     window.addEventListener('resize', extendReveal);
