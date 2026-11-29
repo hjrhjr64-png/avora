@@ -226,9 +226,9 @@ async function readFilmBlob(response, progress, expectedSize = 0) {
 class ScrubFilm {
   constructor(
     canvas,
-    {path, matte, draw, offset = () => 0, stillPaths = {}, fallback, codecFallbacks = []}
+    {path, matte, draw, offset = () => 0, stillPaths = {}, fallback, preferImageFallback = false, codecFallbacks = []}
   ) {
-    Object.assign(this, {canvas, path, draw, offset, stillPaths, fallback, codecFallbacks, matteLayout: matte});
+    Object.assign(this, {canvas, path, draw, offset, stillPaths, fallback, preferImageFallback, codecFallbacks, matteLayout: matte});
     if (!matte) this.context = canvas.getContext('2d');
     this.frames = new Map();
     this.stills = new Map();
@@ -515,6 +515,11 @@ class ScrubFilm {
         });
       }
     } catch {
+      if (this.preferImageFallback) {
+        this.meta = m;
+        this.failed = true;
+        return;
+      }
       try {
         if (preload?.streamOnApproach) await this.preloadMovie(preload).catch(() => {});
         await this.nativeVideo();
@@ -707,6 +712,11 @@ class ScrubFilm {
     if (this.decoder !== decoder) return;
     this.release();
     this.config = null;
+    if (this.preferImageFallback) {
+      this.failed = true;
+      schedule();
+      return;
+    }
     this.nativeVideo()
       .then(schedule)
       .catch(() => {
@@ -802,7 +812,7 @@ class ScrubFilm {
   }
   setImage(folder, position, total, paint) {
     this.wanted = {folder, position, index:position - 1 + this.offset(folder)};
-    if (this.fallback === false) return this.shown?.folder === folder;
+    if (this.fallback === false || (this.preferImageFallback && !this.failed)) return this.shown?.folder === folder;
     // A missing film/index can still display the authored WebP/JPEG sequence.
     if (!this.images)
       this.images = new FrameSequence(document.createElement('canvas'), schedule, {
