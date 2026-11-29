@@ -537,9 +537,12 @@ function createHouseFilm(profile, codecFallbacks) {
     path:scrubPath(nativeHouse ? 'house-dense' : 'house', profile), matte:'below',
     preferImageFallback:tabletDevice, codecFallbacks,
     offset:folder => folder === morphFolder ? morphStart : 0,
-    fallback:(packagedMedia || tabletDevice) ? {asset:(folder,index) => {
-      if (folder === orbitFolder) return sequenceAsset(compactMedia || tabletDevice ? folder : folder+'-detail',index);
-      return interleavedAsset(compactMedia || tabletDevice ? folder : folder+'-detail',index);
+    fallback:tabletDevice ? {asset:(folder,index) => {
+      const pose = index - 1 + (folder === morphFolder ? morphStart : 0);
+      return sequenceAsset('assets/scrub/house-ipad-stills', 1 + Math.round(pose / 3));
+    }} : packagedMedia ? {asset:(folder,index) => {
+      if (folder === orbitFolder) return sequenceAsset(compactMedia ? folder : folder+'-detail',index);
+      return interleavedAsset(compactMedia ? folder : folder+'-detail',index);
     }} : false
   });
 }
