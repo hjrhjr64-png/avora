@@ -748,10 +748,12 @@ const footerTheme = getComputedStyle(document.documentElement).getPropertyValue(
 let footerThemeActive = false;
 let mastScrollEdge = null, scrollDirection = 0;
 let mastScrollAnimations = [];
+let mastUsesVisualScroll = false;
+let footerSpread = 0, lastHeaderTick;
 function measureMastMotion() {
   for (const animation of mastScrollAnimations) animation.cancel();
   mastScrollAnimations = [];
-  if (!adaptiveLayout.matches || width > 600 || motion.matches ||
+  if (mastUsesVisualScroll || !adaptiveLayout.matches || width > 600 || motion.matches ||
       !window.ScrollTimeline || !CSS.supports('animation-range', '0px 300px')) return;
 
   const timeline = new ScrollTimeline({source:document.scrollingElement});
@@ -775,27 +777,43 @@ function measureMastMotion() {
     {transform:'translateY(' + 51.106 * u + 'px)'}, {transform:'translateY(0px)'}
   ], options));
 }
-function header(t, y) {
+function header(t, target, y, now) {
   const assemblyDistance = clamp(height * .42, 220, 440);
-  const fraction = motion.matches ? Number(y > 0) : clamp(y / assemblyDistance);
-  const progress = ease(fraction);
+  const visualY = scrollAt(t);
+  const usesVisualScroll = Math.min(visualY, y) < assemblyDistance && Math.abs(y - visualY) > .5;
+  if (mastUsesVisualScroll !== usesVisualScroll) {
+    mastUsesVisualScroll = usesVisualScroll;
+    measureMastMotion();
+  }
+  const fraction = motion.matches ? Number(y > 0) : clamp(visualY / assemblyDistance);
+  const openingProgress = ease(fraction);
   if (mastScrollEdge === null) mastScrollEdge = y;
-  else if (Math.abs(y - mastScrollEdge) >= 16 || progress < 1) {
+  else if (Math.abs(y - mastScrollEdge) >= 16 || openingProgress < 1) {
     scrollDirection = Math.sign(y - mastScrollEdge);
     mastScrollEdge = y;
   }
-  const enteringFooter = t >= END - .002;
-  const atFooter = enteringFooter && y >= document.documentElement.scrollHeight - innerHeight - .5;
+  const enteringFooter = target >= END - .002;
   const footerTop = enteringFooter ? footer.getBoundingClientRect().top : Infinity;
   const onDark = footerTop <= barHeight / 2;
   const footerInView = footerTop < innerHeight - 1;
+  const atFooter = enteringFooter && y >= document.documentElement.scrollHeight - innerHeight - .5;
+  const spreadTarget = t < formArrival ? 0 : motion.matches ? Number(onDark)
+    : atFooter ? 1 : 1 - clamp(footerTop / clamp(height * .3, 140, 300));
+  const spreadStep = Math.min(50, now - (lastHeaderTick ?? now)) / 460;
+  lastHeaderTick = now;
+  footerSpread = motion.matches ? spreadTarget
+    : footerSpread + clamp(spreadTarget - footerSpread, -spreadStep, spreadStep);
+  if (footerSpread !== spreadTarget) schedule();
+  const spread = ease(footerSpread);
+  const footerRow = spread > 0;
+  const progress = footerRow ? 1 - spread : openingProgress;
   if (footerThemeActive !== footerInView) {
     footerThemeActive = footerInView;
     document.documentElement.classList.toggle('footer-theme', footerInView);
     if (themeColor) themeColor.content = footerInView ? footerTheme : pageTheme;
   }
   mast.classList.toggle('on-dark', onDark);
-  mast.classList.toggle('at-footer', atFooter);
+  mast.classList.toggle('footer-row', footerRow);
   const bar = barHeight;
   const adapted = adaptiveLayout.matches;
   const phone = width <= 600;
@@ -811,15 +829,15 @@ function header(t, y) {
   let left = edge;
   const openingBarTop = adapted ? (phone ? 51.106 : 80) * headerUnit : top + large + (portrait ? 12 : edge);
   mastBar.style.setProperty('--mast-progress', progress);
-  mastBar.style.setProperty('--rule-opacity', 1 - ease(range(fraction, 0, .65)));
+  mastBar.style.setProperty('--rule-opacity', footerRow ? spread : 1 - ease(range(fraction, 0, .65)));
   if (!mastScrollAnimations.length) {
-    mastBar.style.transform = 'translateY(' + openingBarTop * (1 - progress) + 'px)';
-    const scale = 1 + (compact / large - 1) * progress;
+    mastBar.style.transform = 'translateY(' + openingBarTop * (1 - openingProgress) + 'px)';
+    const scale = 1 + (compact / large - 1) * openingProgress;
     logo.forEach((img, i) => {
-      const x = left + (compactLogo.x + compactWidth * smallLeft[i] - left) * progress;
+      const x = left + (compactLogo.x + compactWidth * smallLeft[i] - left) * openingProgress;
       const openingHeight = large * letterHeights[i] / 108;
       const openingY = top + (large - openingHeight) / 2;
-      const yy = openingY + (compactLogo.y - openingY) * progress;
+      const yy = openingY + (compactLogo.y - openingY) * openingProgress;
       img.style.transform = 'translate3d(' + x + 'px,' + yy + 'px,0) scale(' + scale + ')';
       img.style.height = openingHeight + 'px';
       left += fullWidths[i] + gap;
@@ -827,10 +845,10 @@ function header(t, y) {
   }
   const movingDown = scrollDirection > 0;
   const openingScroll = t < 2 && movingDown && !motion.matches;
-  const exit = openingScroll ? ease(range(y, assemblyDistance, assemblyDistance + clamp(height * .2, 140, 220))) : 0;
+  const exit = openingScroll ? ease(range(visualY, assemblyDistance, assemblyDistance + clamp(height * .2, 140, 220))) : 0;
   mast.style.setProperty('--mast-exit', exit);
   mast.classList.toggle('is-opening-scroll', openingScroll);
-  mast.classList.toggle('away', !atFooter && progress === 1 && movingDown && !openingScroll);
+  mast.classList.toggle('away', !atFooter && !footerRow && progress === 1 && movingDown && !openingScroll);
   return openingBarTop + bar;
 }
 function setTitleFadeProgress(fade, progress) {
@@ -1692,7 +1710,8 @@ function render() {
   if (loadingMedia) return;
   const y = window.scrollY;
   const target = timeAt(y);
-  current = storyPosition(target, performance.now());
+  const now = performance.now();
+  current = storyPosition(target, now);
   if (current !== target) schedule();
   viewport.classList.toggle('finishing-story', target >= END && current < formArrival);
   if (!openingRendered) {
@@ -1703,7 +1722,7 @@ function render() {
     }
   }
   if (!packagedMedia) prepareOnlineMedia(current);
-  const openingHeaderBottom = header(target, y);
+  const openingHeaderBottom = header(current, target, y, now);
   heroAndVillage(current, openingHeaderBottom);
   houseAndPlans(current);
   facade(current);
@@ -1960,6 +1979,19 @@ function openMenu() {
     return;
   }
   resetScrollInput();
+  const footerRow = mast.classList.contains('footer-row');
+  menu.classList.toggle('footer-row', footerRow);
+  if (footerRow) {
+    const discuss = mastBar.querySelector('[aria-controls="enquiry-dialog"]');
+    const menuStyle = getComputedStyle(menuButton);
+    menu.style.setProperty('--footer-menu-left', menuStyle.left);
+    menu.style.setProperty('--footer-menu-right', getComputedStyle(discuss).right);
+    menu.style.setProperty('--footer-menu-font', menuStyle.fontSize);
+    const button = menuButton.getBoundingClientRect();
+    menu.style.setProperty('--footer-menu-center', button.y + button.height / 2 + 'px');
+    menu.style.setProperty('--mast-progress', mastBar.style.getPropertyValue('--mast-progress'));
+    menu.style.setProperty('--rule-opacity', mastBar.style.getPropertyValue('--rule-opacity'));
+  }
   menu.showModal();
   menuButton.setAttribute('aria-expanded','true');
   if (motion.matches || !menu.animate) return;
@@ -2001,7 +2033,7 @@ menu.addEventListener('close', () => {
   menuClosing = false;
   menuDestination = null;
   clearMenuMotion();
-  menu.classList.remove('menu-closing');
+  menu.classList.remove('menu-closing', 'footer-row');
   menuButton.setAttribute('aria-expanded','false');
   if (destination) visitChapter(destination);
   else if (restoreFocus) menuButton.focus({preventScroll:true});

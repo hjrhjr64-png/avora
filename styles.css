@@ -1002,7 +1002,7 @@ body:has(#menu[open]) .mast{transform:none;transition:none}
   text-align:right;
 }
 @media(min-width:601px){
-  .bar .desktop-word{
+  :is(.bar,#menu.footer-row .menu-top) .desktop-word{
     --suffix-fade:clamp(0,calc((var(--mast-progress) - .12) * 1.9),1);
     display:inline-block;vertical-align:top;white-space:pre;overflow:clip;
     max-width:calc(12ch * (1 - var(--suffix-fade)));opacity:calc(1 - var(--suffix-fade));
@@ -1012,3 +1012,23 @@ body:has(#menu[open]) .mast{transform:none;transition:none}
 .mast.is-compact .bar .desktop-word{display:none}
 .mast.is-compact .bar .menu-letter{transition-delay:var(--short-letter-delay,0ms)}
 .mast.is-compact .bar :focus-visible{outline-color:var(--link-focus)}
+
+.mast.footer-row .bar>.micro{--opening-center:var(--pill-center)}
+.mast.footer-row .brand{visibility:hidden}
+.mast.footer-row .compact-wordmark{visibility:visible;pointer-events:auto}
+.mast.footer-row.on-dark .compact-wordmark img{filter:brightness(0) invert(.88235)}
+body.intro-ready .mast.footer-row .bar::before,body.intro-ready .mast.footer-row .bar::after,#menu.footer-row .menu-top::before,#menu.footer-row .menu-top::after{
+  position:absolute;left:0;right:0;top:var(--pill-top);bottom:auto;height:1px;
+  transform:scaleX(calc(1 - var(--mast-progress)));animation:none;opacity:var(--rule-opacity);pointer-events:none;
+}
+body.intro-ready .mast.footer-row .bar::after,#menu.footer-row .menu-top::after{top:calc(var(--pill-top) + var(--pill-height))}
+.menu-top .desktop-word{display:none}
+@media(min-width:601px){
+  #menu.footer-row .menu-top .desktop-word{display:inline-block}
+}
+#menu.footer-row .menu-top{border-bottom-color:transparent}
+#menu.footer-row .menu-top::before,#menu.footer-row .menu-top::after{content:'';background:rgb(225 225 225 / .2)}
+#menu.footer-row .menu-top button{top:var(--footer-menu-center);font-size:var(--footer-menu-font)}
+#menu.footer-row #close-menu{left:var(--footer-menu-left)}
+#menu.footer-row .menu-top .micro{right:var(--footer-menu-right)}
+#menu:not(.footer-row) .menu-top .menu-letter{transition-delay:var(--short-letter-delay,0ms)}
