@@ -486,7 +486,10 @@ const village = new ScrubFilm(villageCanvas,{path:panoramaMaster,
 const villageMotion = packagedMedia ? null : new ScrubFilm(villageCanvas, {path:panoramaMaster + '-motion', fallback:false});
 const panoramaFront = 1.82;
 const panoramaTurnEnd = 3.74;
+// The rounded frame index reaches the last view near the end of the turn.
+const panoramaLiftStart = panoramaTurnEnd - .06;
 const panoramaExit = 3.82;
+const panoramaTurnRate = packagedMedia ? 2.2 : .62;
 let panoramaPlayer = village;
 let storyWarmed = false;
 function showVillage(pose, paint = true) {
@@ -959,7 +962,7 @@ function heroAndVillage(t, openingHeaderBottom) {
       villageCanvas.style.transform = 'translate3d(-50%,calc(-50% + ' + offset + 'px),0) scale(' + zoom + ')';
     }
     if (adaptiveLayout.matches) scenes.panorama.style.setProperty('--still',step(t,panoramaTurnEnd,panoramaExit));
-    const leave = referenceTravel(t, panoramaExit, exitEnd);
+    const leave = step(t, motion.matches ? panoramaExit : panoramaLiftStart, exitEnd);
     const veil = motion.matches ? 1 : referenceFade(leave);
     scenes.panorama.style.opacity = veil;
     scenes.panorama.style.transform = 'translate3d(0,' + -visibleStageHeight * leave + 'px,0)';
@@ -1665,17 +1668,21 @@ function storyPosition(target, now) {
   }
   for (let n = 0; n < pacedSections.length; n++) {
     const [start, end, rate] = pacedSections[direction > 0 ? n : pacedSections.length - 1 - n];
+    // Fast gestures carry the turn's speed into the lift, then accelerate.
+    const speedLimit = start === panoramaExit
+      ? panoramaTurnRate + (rate - panoramaTurnRate) * step(current, start, start + .32)
+      : rate;
     if (direction > 0 && current < end && target > start) {
       if (current < start) return start;
       const stream = start === panoramaFront && panoramaPlayer === villageMotion && villageMotion.download;
       const lead = stream ? stream.bufferedIndex - (wanted ?? 0) : Infinity;
       // Spend the buffered lead gradually so a cold turn can keep moving while
       // the remaining groups arrive, instead of repeatedly hitting their edge.
-      const speed = stream ? rate * (.22 + .78 * step(lead, 4, 42)) : rate;
+      const speed = stream ? speedLimit * (.22 + .78 * step(lead, 4, 42)) : speedLimit;
       return Math.min(target, end, current + elapsed * speed);
     }
     if (direction < 0 && current > start && target < end)
-      return current > end ? end : Math.max(target, start, current - elapsed * rate);
+      return current > end ? end : Math.max(target, start, current - elapsed * speedLimit);
   }
   return target;
 }
@@ -1822,7 +1829,7 @@ function measure() {
   wallEnd = wallFadeStart + .35;
   // A fast scroll still traverses the sweep of each filmed scene. Within the
   // plan rail the cards always follow the continuous page position directly.
-  pacedSections = [[0, panoramaFront, 4], [panoramaFront, panoramaExit, packagedMedia ? 2.2 : .62], [panoramaExit, 5.12, 2], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
+  pacedSections = [[0, panoramaFront, 4], [panoramaFront, panoramaExit, panoramaTurnRate], [panoramaExit, 5.12, 2], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
     [13.86, 17.05, 1.65], [wallStart, wallEnd, 4]];
   // The scene may be display:none on a direct link. Measure its actual card
   // template once per viewport size, outside the animation loop.
