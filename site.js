@@ -190,7 +190,7 @@ function prepareTextReveal(node) {
 
 function playTextReveal(node, {delay = 0, immediate = false} = {}) {
   const words = pendingText.get(node);
-  if (!words || textRevealOverlay.open) return;
+  if (!words || (textRevealOverlay.open && !textRevealOverlay.classList.contains('departing'))) return;
   pendingText.delete(node);
   node.classList.remove('reveal-pending');
   if (immediate || motion.matches || node.matches(':focus-visible')) return;
@@ -2816,8 +2816,8 @@ function firstVideoFrame(url) {
 
 function startPreloader() {
   const overlay = textRevealOverlay;
-  const onlineExitMs = motion.matches ? 0 : 600;
-  const onlineExitAt = startupOpenedAt + onlineOpeningWindow - onlineExitMs;
+  const exitDuration = motion.matches ? 0 : 1150;
+  const onlineExitAt = startupOpenedAt + onlineOpeningWindow - exitDuration;
   if (!packagedMedia) {
     const fallback = setTimeout(warmStory, 35000);
     function openingBuffered() {
@@ -2894,15 +2894,15 @@ function startPreloader() {
     if (!overlay.open) return;
     if (motion.matches) { overlay.close(); return; }
     overlay.classList.add('departing');
-    // Leave room for all four viewport corners inside the O's rounded aperture.
+    document.body.classList.add('intro-ready');
+    overlay.removeEventListener('close', startTextReveals);
+    startTextReveals();
     const bounds = mark.getBoundingClientRect();
-    const zoom = 2 * Math.max(innerWidth / bounds.width, innerHeight / bounds.height);
-    const frames = [0, .25, .5, .75, 1].map(offset => ({
-      offset, transform:'scale(' + Math.pow(zoom, offset) + ')'
-    }));
-    const easing = getComputedStyle(mark).getPropertyValue('--surface-ease').trim();
-    const duration = packagedMedia ? 920 : clamp(startupOpenedAt + onlineOpeningWindow - performance.now(), 0, onlineExitMs);
-    const exit = mark.animate(frames, {duration, easing, fill:'forwards'});
+    // This centered rectangle fits inside the SVG aperture, including its rounded corners.
+    const zoom = Math.max(innerWidth / (bounds.width * .69), innerHeight / (bounds.height * .56));
+    const exit = mark.animate([{transform:'scale(1)'}, {transform:'scale(' + zoom + ')'}], {
+      duration:exitDuration, easing:'cubic-bezier(.48,0,.36,1)', fill:'forwards'
+    });
     exit.finished.then(() => overlay.close(), () => overlay.close());
   }
   requestAnimationFrame(update);
