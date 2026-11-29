@@ -749,7 +749,6 @@ let footerThemeActive = false;
 let mastScrollEdge = null, scrollDirection = 0;
 let mastScrollAnimations = [];
 let mastUsesVisualScroll = false;
-let footerSpread = 0, lastHeaderTick;
 function measureMastMotion() {
   for (const animation of mastScrollAnimations) animation.cancel();
   mastScrollAnimations = [];
@@ -777,7 +776,7 @@ function measureMastMotion() {
     {transform:'translateY(' + 51.106 * u + 'px)'}, {transform:'translateY(0px)'}
   ], options));
 }
-function header(t, target, y, now) {
+function header(t, target, y) {
   const assemblyDistance = clamp(height * .42, 220, 440);
   const visualY = scrollAt(t);
   const usesVisualScroll = Math.min(visualY, y) < assemblyDistance && Math.abs(y - visualY) > .5;
@@ -796,24 +795,15 @@ function header(t, target, y, now) {
   const footerTop = enteringFooter ? footer.getBoundingClientRect().top : Infinity;
   const onDark = footerTop <= barHeight / 2;
   const footerInView = footerTop < innerHeight - 1;
-  const atFooter = enteringFooter && y >= document.documentElement.scrollHeight - innerHeight - .5;
-  const spreadTarget = t < formArrival ? 0 : motion.matches ? Number(onDark)
-    : atFooter ? 1 : 1 - clamp(footerTop / clamp(height * .3, 140, 300));
-  const spreadStep = Math.min(50, now - (lastHeaderTick ?? now)) / 460;
-  lastHeaderTick = now;
-  footerSpread = motion.matches ? spreadTarget
-    : footerSpread + clamp(spreadTarget - footerSpread, -spreadStep, spreadStep);
-  if (footerSpread !== spreadTarget) schedule();
-  const spread = ease(footerSpread);
-  const footerRow = spread > 0;
-  const progress = footerRow ? 1 - spread : openingProgress;
+  // Start revealing the capsule as the footer approaches the header.
+  const nearFooter = t >= formArrival && footerTop <= clamp(height * .22, 100, 220);
+  const progress = openingProgress;
   if (footerThemeActive !== footerInView) {
     footerThemeActive = footerInView;
     document.documentElement.classList.toggle('footer-theme', footerInView);
     if (themeColor) themeColor.content = footerInView ? footerTheme : pageTheme;
   }
   mast.classList.toggle('on-dark', onDark);
-  mast.classList.toggle('footer-row', footerRow);
   const bar = barHeight;
   const adapted = adaptiveLayout.matches;
   const phone = width <= 600;
@@ -829,7 +819,7 @@ function header(t, target, y, now) {
   let left = edge;
   const openingBarTop = adapted ? (phone ? 51.106 : 80) * headerUnit : top + large + (portrait ? 12 : edge);
   mastBar.style.setProperty('--mast-progress', progress);
-  mastBar.style.setProperty('--rule-opacity', footerRow ? spread : 1 - ease(range(fraction, 0, .65)));
+  mastBar.style.setProperty('--rule-opacity', 1 - ease(range(fraction, 0, .65)));
   if (!mastScrollAnimations.length) {
     mastBar.style.transform = 'translateY(' + openingBarTop * (1 - openingProgress) + 'px)';
     const scale = 1 + (compact / large - 1) * openingProgress;
@@ -848,7 +838,7 @@ function header(t, target, y, now) {
   const exit = openingScroll ? ease(range(visualY, assemblyDistance, assemblyDistance + clamp(height * .2, 140, 220))) : 0;
   mast.style.setProperty('--mast-exit', exit);
   mast.classList.toggle('is-opening-scroll', openingScroll);
-  mast.classList.toggle('away', !atFooter && !footerRow && progress === 1 && movingDown && !openingScroll);
+  mast.classList.toggle('away', !nearFooter && progress === 1 && movingDown && !openingScroll);
   return openingBarTop + bar;
 }
 function setTitleFadeProgress(fade, progress) {
@@ -1710,8 +1700,7 @@ function render() {
   if (loadingMedia) return;
   const y = window.scrollY;
   const target = timeAt(y);
-  const now = performance.now();
-  current = storyPosition(target, now);
+  current = storyPosition(target, performance.now());
   if (current !== target) schedule();
   viewport.classList.toggle('finishing-story', target >= END && current < formArrival);
   if (!openingRendered) {
@@ -1722,7 +1711,7 @@ function render() {
     }
   }
   if (!packagedMedia) prepareOnlineMedia(current);
-  const openingHeaderBottom = header(current, target, y, now);
+  const openingHeaderBottom = header(current, target, y);
   heroAndVillage(current, openingHeaderBottom);
   houseAndPlans(current);
   facade(current);
@@ -1979,19 +1968,6 @@ function openMenu() {
     return;
   }
   resetScrollInput();
-  const footerRow = mast.classList.contains('footer-row');
-  menu.classList.toggle('footer-row', footerRow);
-  if (footerRow) {
-    const discuss = mastBar.querySelector('[aria-controls="enquiry-dialog"]');
-    const menuStyle = getComputedStyle(menuButton);
-    menu.style.setProperty('--footer-menu-left', menuStyle.left);
-    menu.style.setProperty('--footer-menu-right', getComputedStyle(discuss).right);
-    menu.style.setProperty('--footer-menu-font', menuStyle.fontSize);
-    const button = menuButton.getBoundingClientRect();
-    menu.style.setProperty('--footer-menu-center', button.y + button.height / 2 + 'px');
-    menu.style.setProperty('--mast-progress', mastBar.style.getPropertyValue('--mast-progress'));
-    menu.style.setProperty('--rule-opacity', mastBar.style.getPropertyValue('--rule-opacity'));
-  }
   menu.showModal();
   menuButton.setAttribute('aria-expanded','true');
   if (motion.matches || !menu.animate) return;
@@ -2033,7 +2009,7 @@ menu.addEventListener('close', () => {
   menuClosing = false;
   menuDestination = null;
   clearMenuMotion();
-  menu.classList.remove('menu-closing', 'footer-row');
+  menu.classList.remove('menu-closing');
   menuButton.setAttribute('aria-expanded','false');
   if (destination) visitChapter(destination);
   else if (restoreFocus) menuButton.focus({preventScroll:true});
@@ -2133,17 +2109,26 @@ window.addEventListener('wheel', event => {
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
   const now = performance.now();
   const amount = Math.abs(delta);
-  if (wheelStroke && Math.sign(delta) === wheelStroke.direction) {
-    const gap = now - wheelStroke.last;
-    // Recognize a fresh impulse after the previous flick decayed, or a
-    // separate wheel notch after a brief pause. Ignore the same flick's tail.
-    const renewed = wheelStroke.decayed && amount >= Math.max(8, wheelStroke.amount * 2.5);
-    const separate = gap >= 90 && amount >= wheelStroke.amount * .85;
-    if (gap < 180 && !renewed && !separate) {
-      wheelStroke.peak = Math.max(wheelStroke.peak, amount);
-      wheelStroke.decayed ||= amount < wheelStroke.peak * .4;
-      wheelStroke.amount = amount;
-      wheelStroke.last = now;
+  const direction = Math.sign(delta);
+  const previous = wheelStroke;
+  if (previous) {
+    const gap = now - previous.last;
+    const sameDirection = direction === previous.direction;
+    // A gap inside a stream of decaying packets is still part of that flick.
+    // Isolated wheel ticks and deliberate acceleration can start a new step.
+    const newTick = sameDirection && !previous.hasTail && gap >= 90 &&
+      amount >= previous.amount * .85 && amount <= previous.peak * 1.15;
+    const renewed = sameDirection && previous.decayed &&
+      amount >= Math.max(18, previous.peak * .65, previous.amount * 2.5);
+    const reversed = !sameDirection && amount >= Math.max(24, previous.peak * .55);
+    if (gap < 180 && !newTick && !renewed && !reversed) {
+      previous.hasTail = true;
+      if (sameDirection) {
+        previous.peak = Math.max(previous.peak, amount);
+        previous.decayed ||= amount < previous.peak * .4;
+        previous.amount = amount;
+      }
+      previous.last = now;
       event.preventDefault();
       return;
     }
@@ -2151,10 +2136,23 @@ window.addEventListener('wheel', event => {
   const y = selectedSlide ? slideY(selectedSlide.gallery, selectedSlide.slide) : scrollY;
   const next = galleryStep(y, delta);
   wheelStroke = null;
-  if (!next) return;
+  if (!next) {
+    // Let the selected boundary photo come into view before exiting the block.
+    const step = previous?.step;
+    if (step && direction === previous.direction && now - previous.selectedAt < 1500) {
+      const edge = direction > 0 ? step.gallery.last : 0;
+      const slider = step.gallery === interiorGallery ? interiorSlider : buildSlider;
+      if (step.slide === edge && Math.abs(y - slideY(step.gallery, edge)) < 1 &&
+          Number(slider.getAttribute('aria-valuenow')) !== edge + 1) {
+        event.preventDefault();
+        wheelStroke = {...previous, last:now, amount, peak:amount, hasTail:false, decayed:false};
+      }
+    }
+    return;
+  }
   event.preventDefault();
   selectGallery(next.gallery, next.slide, true);
-  wheelStroke = {last:now, direction:Math.sign(delta), amount, peak:amount, decayed:false};
+  wheelStroke = {last:now, direction, amount, peak:amount, hasTail:false, decayed:false, step:next, selectedAt:now};
 }, {passive:false,capture:true});
 
 // Embedded browsers need not emit scrollend after an interrupted or restored scroll.
