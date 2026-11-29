@@ -2897,13 +2897,28 @@ function startPreloader() {
     document.body.classList.add('intro-ready');
     overlay.removeEventListener('close', startTextReveals);
     startTextReveals();
-    const bounds = mark.getBoundingClientRect();
-    // This centered rectangle fits inside the SVG aperture, including its rounded corners.
-    const zoom = Math.max(innerWidth / (bounds.width * .69), innerHeight / (bounds.height * .56));
-    const exit = mark.animate([{transform:'scale(1)'}, {transform:'scale(' + zoom + ')'}], {
+    // The centered rectangle fits inside the SVG aperture, including its rounded corners.
+    const coverScale = () => Math.max(innerWidth / (mark.offsetWidth * .69), innerHeight / (mark.offsetHeight * .56));
+    let zoom = coverScale();
+    const first = {transform:'scale(1)', offset:0};
+    const last = () => ({transform:'scale(' + zoom + ')', offset:1});
+    const exit = mark.animate([first, last()], {
       duration:exitDuration, easing:'cubic-bezier(.48,0,.36,1)', fill:'forwards'
     });
-    exit.finished.then(() => overlay.close(), () => overlay.close());
+    function extendReveal() {
+      const required = coverScale();
+      if (required <= zoom) return;
+      const progress = exit.effect.getComputedTiming().progress;
+      const here = {transform:getComputedStyle(mark).transform, offset:progress};
+      zoom = required;
+      exit.effect.setKeyframes(progress > 0 && progress < 1 ? [first, here, last()] : [first, last()]);
+    }
+    window.addEventListener('resize', extendReveal);
+    function finishReveal() {
+      window.removeEventListener('resize', extendReveal);
+      overlay.close();
+    }
+    exit.finished.then(finishReveal, finishReveal);
   }
   requestAnimationFrame(update);
 }
