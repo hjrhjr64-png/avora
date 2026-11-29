@@ -3,7 +3,7 @@
 @font-face{font-family:Geist Mono;src:url('assets/fonts/geist-mono-500.woff2') format('woff2');font-weight:500;font-display:swap}
 :root{--paper:#e1e1e1;--ink:#353b3c;--card:#fbf9f8;--pad:clamp(8px,.52vw,16px);--radius:clamp(28px,3.65vw,90px);--display:clamp(36px,3.65vw,84px);--bar:clamp(38px,2.82vw,62px);--view:100vh;--view:100svh;--gap:4px}
 :root{
-  --pill-top:4px;--pill-surface:#fff;--menu-surface:#f3f1f1;--pill-menu-size:12px;--pill-height:50px;--pill-center:calc(var(--pill-top) + var(--pill-height) / 2);
+  --pill-top:4px;--menu-surface:#f3f1f1;--pill-menu-size:12px;--pill-height:50px;--pill-center:calc(var(--pill-top) + var(--pill-height) / 2);
   --pill-edge:max(var(--pad),calc((100% - 547px) / 2));--pill-inset:calc(var(--pill-edge) + 20px);--pill-menu-tracking:-.03em;
   --nav-wordmark:116.525px;--surface-ease:ease;--reveal-ease:cubic-bezier(.32,0,.28,1)}
 *{box-sizing:border-box}
@@ -52,10 +52,9 @@ h1,h2,.email{font-size:var(--display);letter-spacing:-.04em;line-height:1.1}
 .mast{
   --mast-hide:calc(-1 * max(var(--bar),var(--pill-height)) - var(--pill-top) - 4px);
   position:fixed;z-index:8;top:0;left:0;width:100%;height:0;
-  transform:translateY(calc(var(--mast-hide) * var(--mast-exit,0)));
+  transform:translateY(0);
   transition:transform .76s cubic-bezier(.45,0,.3,1);
 }
-.mast.is-opening-scroll{transition:none}
 .mast:focus-within{transform:none}
 .mast.away:not(:focus-within){transform:translateY(var(--mast-hide))}
 .bar{
@@ -68,7 +67,7 @@ h1,h2,.email{font-size:var(--display);letter-spacing:-.04em;line-height:1.1}
 .mast-pill{
   position:absolute;left:50%;top:var(--pill-top);height:var(--pill-height);
   width:calc(100% - 2 * (var(--opening-edge) * (1 - var(--mast-progress)) + var(--pill-edge) * var(--mast-progress)));
-  border-radius:100px;background:var(--pill-surface);transform:translateX(-50%);
+  border-radius:100px;background:var(--menu-surface);transform:translateX(-50%);
   opacity:clamp(0,calc((var(--mast-progress) - .43) * 1.9),1);
 }
 .bar::before,.bar::after{content:'';position:absolute;left:0;right:0;top:0;height:1px;background:rgb(53 59 60 / .2);pointer-events:none}
@@ -338,7 +337,7 @@ footer{
   height:max(var(--stage-view,var(--view)),48vw);position:relative;background:var(--ink);color:var(--paper);overflow:hidden;text-align:center;
 }
 footer nav,.socials{position:absolute;left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:var(--footer-gap)}
-footer nav{top:var(--footer-nav)}.socials{top:var(--footer-social)}
+footer nav{top:max(var(--footer-nav),calc(var(--pill-top) + var(--pill-height) + 24px))}.socials{top:var(--footer-social)}
 footer .micro,footer .chapter-links a{font-size:var(--footer-text);letter-spacing:-.03em}
 footer .chapter-links a,.socials a{min-width:24px}
 .footer-info{position:absolute;inset:0;pointer-events:none}
@@ -433,8 +432,8 @@ body:has(#menu[open]) .mast{transform:none;transition:none}
   margin-left:calc(7 * var(--menu-u));font-size:calc(20 * var(--menu-u));letter-spacing:-.03em;
 }
 .menu-bottom>div{display:flex;gap:calc(56 * var(--menu-u))}
-@media (max-width:1024px) and (orientation:portrait), (orientation:landscape) and (pointer:coarse) and (max-width:1366px) and (max-height:1024px), (max-width:800px) and (orientation:landscape){
-  :root{--pill-top:10px;--pill-edge:10px;--pill-surface:var(--menu-surface);--pill-menu-size:13px;--pill-menu-tracking:-.01em}
+@media (max-width:1024px) and (orientation:portrait), (orientation:landscape) and (pointer:coarse) and (max-width:1366px) and (max-height:600px), (max-width:800px) and (orientation:landscape){
+  :root{--pill-top:10px;--pill-edge:10px;--pill-menu-size:13px;--pill-menu-tracking:-.01em}
   #menu{--menu-edge:10px;--menu-radius:26px;--nav-size:32px;--social-size:20px;--social-gap:40px}
   .menu-top{width:100%}
   .menu-panel{
@@ -833,7 +832,7 @@ body:has(#menu[open]) .mast{transform:none;transition:none}
 }
 
 @media (max-width:600px) and (orientation:portrait){
-  footer{--footer-nav:max(7.1%,calc(var(--portrait-bar) + 10px));height:var(--stage-view,100dvh)}
+  footer{--footer-nav:calc(max(7.1%,var(--pill-top) + var(--pill-height)) + 24px);height:var(--stage-view,100dvh)}
   .mast:not(.is-compact) .bar .micro{font-size:13px;line-height:1.25}
   .interior-card{width:calc(100% - 20px);bottom:10px;height:auto;min-height:calc(169 * var(--art))}
   .interior-copy{gap:calc(30 * var(--art))}

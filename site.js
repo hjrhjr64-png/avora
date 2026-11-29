@@ -466,10 +466,11 @@ function interleavedAsset(folder, index, samples = 2, extension = 'webp') {
   if (offset * 2 === samples) return sequenceAsset(intermediate, base, extension);
   return intermediate + '/' + String(base).padStart(4, '0') + '-q' + offset + '.' + extension;
 }
-const tabletHouse = !packagedMedia && touchViewport.matches && !compactMedia &&
+const tabletDevice = !packagedMedia && touchViewport.matches && !compactMedia &&
   Math.min(screen.width, screen.height) <= 1024;
+const wideTabletLayout = matchMedia('(orientation:landscape) and (min-width:1000px) and (min-height:601px)');
 const panoramaPixels = Math.max(innerWidth, innerHeight * 16 / 9) * devicePixelRatio;
-const landscapePanorama = !packagedMedia && !compactMedia && (tabletHouse || panoramaPixels <= 1920)
+const landscapePanorama = !packagedMedia && !compactMedia && (tabletDevice || panoramaPixels <= 1920)
   ? scrubPath('village', '1080') : scrubPath('village');
 const villagePath = compactMedia && adaptiveLayout.matches ? 'assets/film/panorama-phone'
   : adaptiveLayout.matches ? 'assets/film/panorama' : landscapePanorama;
@@ -477,7 +478,7 @@ const villageFolder = adaptiveLayout.matches ? 'assets/film/panorama-frames' : '
 const villagePoster = !adaptiveLayout.matches && panoramaPixels > 2560
   ? 'assets/film/panorama-frames-1440/0001-hd.webp'
   : sequenceAsset(villageFolder, 1, packagedMedia ? 'jpg' : 'webp');
-const panoramaMaster = !packagedMedia && !compactMedia && !tabletHouse && !adaptiveLayout.matches
+const panoramaMaster = !packagedMedia && !compactMedia && !tabletDevice && !adaptiveLayout.matches
   ? scrubPath('village', 'desktop') : villagePath;
 const village = new ScrubFilm(villageCanvas,{path:panoramaMaster,
   fallback:{asset:(folder,index) => sequenceAsset(folder,index,'jpg')}});
@@ -515,29 +516,68 @@ const morphFolder = models + 'morph';
 const morphStart = 150, morphMiddle = 330, morphEnd = 510;
 const nativeHouse = !packagedMedia;
 // The full 4K master also serves desktop displays at DPR 1.
-const desktopMaster = !compactMedia && !tabletHouse && !landscapePlans.matches && !adaptiveLayout.matches;
+const desktopMaster = !compactMedia && !tabletDevice && !landscapePlans.matches && !adaptiveLayout.matches;
 const onlineDetail = desktopMaster ? 'retina' : detailProfile;
-const houseUsesRanges = nativeHouse && onlineDetail === 'retina' && !tabletHouse;
+const houseUsesRanges = nativeHouse && onlineDetail === 'retina' && !tabletDevice;
 const houseCanvas = $('#house-sequence');
-const house = new ScrubFilm(houseCanvas,{
-  path:scrubPath(nativeHouse ? 'house-dense' : 'house',tabletHouse ? 'tablet' : nativeHouse ? onlineDetail : detailProfile), matte:'below',
-  codecFallbacks:houseUsesRanges ? [scrubPath('house-dense','hevc'), scrubPath('house-dense','compatible')] : undefined,
-  offset:folder => folder === morphFolder ? morphStart : 0,
-  fallback:packagedMedia ? {asset:(folder,index) => {
-    if (folder === orbitFolder) return sequenceAsset(compactMedia || tabletHouse ? folder : folder+'-detail',index);
-    return interleavedAsset(compactMedia || tabletHouse ? folder : folder+'-detail',index);
-  }} : false
-});
+function createHouseFilm(profile, codecFallbacks) {
+  return new ScrubFilm(houseCanvas, {
+    path:scrubPath(nativeHouse ? 'house-dense' : 'house', profile), matte:'below',
+    codecFallbacks,
+    offset:folder => folder === morphFolder ? morphStart : 0,
+    fallback:packagedMedia ? {asset:(folder,index) => {
+      if (folder === orbitFolder) return sequenceAsset(compactMedia ? folder : folder+'-detail',index);
+      return interleavedAsset(compactMedia ? folder : folder+'-detail',index);
+    }} : false
+  });
+}
+const standardHouse = createHouseFilm(
+  tabletDevice ? 'tablet' : nativeHouse ? onlineDetail : detailProfile,
+  houseUsesRanges ? [scrubPath('house-dense','hevc'), scrubPath('house-dense','compatible')] : undefined
+);
+let house = standardHouse;
 const field = $('.facade-field');
 const facadeCanvas = $('.facade-turn');
 const facadePreview = new Image();
 let facadeLayout, maskClipPosition;
-const facadeUsesRanges = !packagedMedia && onlineDetail === 'retina';
-const facadePose = new ScrubFilm(facadeCanvas,{
-  path:scrubPath(packagedMedia ? 'facades' : 'facades-dense',packagedMedia ? detailProfile : onlineDetail), draw:drawFacade,
-  fallback:packagedMedia ? {asset:(folder,index) => interleavedAsset(folder,index,facadeSamples),
-    companionAsset:(_,index) => sequenceAsset(models+'facade-center',index)} : false
-});
+const tabletWidth = Math.min(innerWidth, screen.width, screen.height);
+const tabletFacadeDetail = tabletWidth * .938 * devicePixelRatio > 1900 ? 'retina' : 'desktop';
+const standardFacadeDetail = tabletDevice ? tabletFacadeDetail : onlineDetail;
+const facadeUsesRanges = !packagedMedia && standardFacadeDetail === 'retina';
+function createFacadeFilm(profile) {
+  return new ScrubFilm(facadeCanvas, {
+    path:scrubPath(packagedMedia ? 'facades' : 'facades-dense',profile), draw:drawFacade,
+    fallback:packagedMedia ? {asset:(folder,index) => interleavedAsset(folder,index,facadeSamples),
+      companionAsset:(_,index) => sequenceAsset(models+'facade-center',index)} : false
+  });
+}
+const standardFacade = createFacadeFilm(packagedMedia ? detailProfile : standardFacadeDetail);
+let facadePose = standardFacade;
+let wideTabletHouse, wideTabletFacade;
+
+function selectTabletFilms() {
+  if (!tabletDevice) return;
+  const wide = wideTabletLayout.matches;
+  if (wide === (house !== standardHouse)) return;
+  // Landscape needs more than the portrait stream's 1200px. The 2880px
+  // house stream covers a 2× iPad display with the compatible AVC profile.
+  if (wide) {
+    wideTabletHouse ??= createHouseFilm('compatible', [scrubPath('house-dense','tablet')]);
+    wideTabletFacade ??= createFacadeFilm('retina');
+  }
+  const nextHouse = wide ? wideTabletHouse : standardHouse;
+  if (house.matte) nextHouse.matte = house.matte;
+  for (const film of [house, facadePose]) {
+    film.used = false;
+    film.endRender();
+  }
+  house = nextHouse;
+  facadePose = wide ? wideTabletFacade : standardFacade;
+  if (storyWarmed) {
+    house.loadOnline({seekKeys:true});
+    facadePose.loadOnline({seekKeys:true});
+  }
+}
 const facadeTiles = Array.from({length:9}, (_, i) => {
   const tile = document.createElement('div');
   const col = i % 3, row = Math.floor(i / 3);
@@ -570,7 +610,7 @@ const wall = new ScrubFilm($('#wall-sequence'),{
     : {},
   fallback:wallImages
 });
-const frameSequences = [village, house, facadePose, wall];
+const frameSequences = [village, wall];
 if (villageMotion) frameSequences.push(villageMotion);
 
 const wallLayerStack = $('#wall-layers');
@@ -792,11 +832,13 @@ function header(t, target, y) {
     mastScrollEdge = y;
   }
   const enteringFooter = target >= END - .002;
-  const footerTop = enteringFooter ? footer.getBoundingClientRect().top : Infinity;
+  const footerBounds = enteringFooter ? footer.getBoundingClientRect() : null;
+  const footerTop = footerBounds?.top ?? Infinity;
   const onDark = footerTop <= barHeight / 2;
-  const footerInView = footerTop < innerHeight - 1;
-  // Start revealing the capsule as the footer approaches the header.
-  const nearFooter = t >= formArrival && footerTop <= clamp(height * .22, 100, 220);
+  const viewHeight = footerBounds ? stageHeight() : 0;
+  const visibleFooter = footerBounds ? Math.min(viewHeight, footerBounds.bottom) - Math.max(0, footerTop) : 0;
+  const footerInView = visibleFooter > 1;
+  const footerReady = footerInView && t >= formArrival && visibleFooter >= .98 * viewHeight;
   const progress = openingProgress;
   if (footerThemeActive !== footerInView) {
     footerThemeActive = footerInView;
@@ -834,11 +876,7 @@ function header(t, target, y) {
     });
   }
   const movingDown = scrollDirection > 0;
-  const openingScroll = t < 2 && movingDown && !motion.matches;
-  const exit = openingScroll ? ease(range(visualY, assemblyDistance, assemblyDistance + clamp(height * .2, 140, 220))) : 0;
-  mast.style.setProperty('--mast-exit', exit);
-  mast.classList.toggle('is-opening-scroll', openingScroll);
-  mast.classList.toggle('away', !nearFooter && progress === 1 && movingDown && !openingScroll);
+  mast.classList.toggle('away', progress === 1 && !footerReady && (movingDown || footerInView));
   return openingBarTop + bar;
 }
 function setTitleFadeProgress(fade, progress) {
@@ -1160,7 +1198,7 @@ function showHousePose(target) {
 }
 function houseAndPlans(t) {
   const active = visible('geometry', t >= 5.12 && t < interiorArrival);
-  if (t > (tabletHouse ? 3.2 : 4.4) && t < 5.12) {
+  if (t > (tabletDevice ? 3.2 : 4.4) && t < 5.12) {
     // Only the entrance pose is needed while the panorama is still on screen.
     house.set(orbitFolder, 1, 150);
   }
@@ -1719,6 +1757,8 @@ function render() {
   wallSystem(current);
   construction(current);
   frameSequences.forEach(sequence => sequence.endRender());
+  house.endRender();
+  facadePose.endRender();
   fastMorph?.endRender();
   if (focusOnArrival && Math.abs(focusOnArrival.getBoundingClientRect().top) <= 2) {
     const target = focusOnArrival;
@@ -1755,6 +1795,7 @@ function measure() {
   const previousTime = resized ? timeAt(window.scrollY) : null;
   width = viewport.clientWidth;
   height = timelineHeight;
+  selectTabletFilms();
   portrait = adaptiveLayout.matches || matchMedia('(max-aspect-ratio:4/5)').matches;
   planTrack.hidden = false;
   planTrackWidth = 0;
@@ -1793,7 +1834,7 @@ function measure() {
   house.setRasterWidth(houseUsesRanges ? 3840 : Math.min(3840, Math.round(houseWidth * devicePixelRatio)));
   wall.setRasterWidth(Math.min(1536, Math.round(wallWidth * devicePixelRatio)));
   const atlasDensity = Math.min(3840 / Math.max(width,height), Math.sqrt(3840 * 2160 / (width * height)));
-  const density = facadeUsesRanges ? atlasDensity : Math.min(devicePixelRatio, atlasDensity);
+  const density = facadeUsesRanges || facadePose === wideTabletFacade ? atlasDensity : Math.min(devicePixelRatio, atlasDensity);
   facadeCanvas.width = Math.round(width * density);
   facadeCanvas.height = Math.round(height * density);
   facadeCanvas.getContext('2d')?.setTransform(facadeCanvas.width / width, 0, 0, facadeCanvas.height / height, 0, 0);
@@ -2598,6 +2639,7 @@ window.addEventListener('resize', () => {
 });
 adaptiveLayout.addEventListener('change', measure);
 landscapePlans.addEventListener('change', measure);
+if (tabletDevice) wideTabletLayout.addEventListener('change', measure);
 document.addEventListener('visibilitychange', schedule);
 motion.addEventListener('change', () => { measureMastMotion(); measureOpeningMotion(); schedule(); });
 observeSmoothCorners(all([

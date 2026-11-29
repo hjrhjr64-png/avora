@@ -93,34 +93,34 @@ const catalog = {
   ],
   "wall": [
     {
-      "name": "Interior\nLayers",
+      "name": "Interior\nlayers",
       "image": "interior",
       "body": "Smooth, durable surfaces for comfortable living."
     },
     {
-      "name": "Frame &\nInsulation",
+      "name": "Frame &\ninsulation",
       "image": "frame",
       "body": "A strong timber frame with effective thermal insulation."
     },
     {
-      "name": "Wall\nProtection",
+      "name": "Wall\nprotection",
       "image": "protection",
       "body": "Protective membranes keep moisture out."
     },
     {
-      "name": "Facade &\nVentilation",
+      "name": "Facade &\nventilation",
       "image": "facade",
       "body": "Ventilation removes moisture,\nwhile cladding shields the wall."
     }
   ],
   "interiors": [
     {
-      "name": "Kitchen-Living Room",
+      "name": "Kitchen-living room",
       "image": "interior-1",
       "body": "A shared space for cooking, talking, and everyday life."
     },
     {
-      "name": "By the Window",
+      "name": "By the window",
       "image": "interior-3",
       "body": "A place where you especially feel light, air, and the outside view."
     },

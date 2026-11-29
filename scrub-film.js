@@ -119,14 +119,21 @@ class MatteCanvas {
       h = Math.round(((top + height) * canvas.height) / fullHeight) - y;
     }
     if (gl) {
-      if (planes && this.planes !== planes) {
+      if (this.planes !== planes) {
         this.planes = planes;
-        const [colorWidth, colorHeight, matteWidth, matteHeight] = planes;
-        const frameWidth = Math.max(colorWidth, matteWidth);
-        const frameHeight = colorHeight + matteHeight;
-        gl.uniform4f(this.planesUniform, colorWidth / frameWidth, colorHeight / frameHeight,
-          matteWidth / frameWidth, matteHeight / frameHeight);
-        gl.uniform2f(this.matteOrigin, 0, colorHeight / frameHeight);
+        if (planes) {
+          const [colorWidth, colorHeight, matteWidth, matteHeight] = planes;
+          const frameWidth = Math.max(colorWidth, matteWidth);
+          const frameHeight = colorHeight + matteHeight;
+          gl.uniform4f(this.planesUniform, colorWidth / frameWidth, colorHeight / frameHeight,
+            matteWidth / frameWidth, matteHeight / frameHeight);
+          gl.uniform2f(this.matteOrigin, 0, colorHeight / frameHeight);
+        } else {
+          const planeX = this.sideBySide ? .5 : 1;
+          const planeY = this.sideBySide ? 1 : .5;
+          gl.uniform4f(this.planesUniform, planeX, planeY, planeX, planeY);
+          gl.uniform2f(this.matteOrigin, 1 - planeX, 1 - planeY);
+        }
       }
       gl.viewport(x, canvas.height - y - h, w, h);
       gl.uniform1i(this.still, still ? 1 : 0);
