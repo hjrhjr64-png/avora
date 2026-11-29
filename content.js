@@ -135,9 +135,9 @@ const catalog = {
       "body": "Can be an office, a child's room, or another bedroom."
     },
     {
-      "name": "Bedroom",
+      "name": "Bathroom",
       "image": "interior-6",
-      "body": "A quiet room for rest, sleep, and slow mornings."
+      "body": "A built-in bath and a wood vanity for everyday routines."
     },
     {
       "name": "Hallway",

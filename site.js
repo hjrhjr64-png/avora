@@ -2182,7 +2182,10 @@ window.addEventListener('wheel', event => {
       amount >= Math.max(18, previous.peak * .65, previous.amount * 2.5);
     const reversed = !sameDirection && amount >= Math.max(24, previous.peak * .55);
     const settlingTail = approachingSlide && sameDirection && amount <= previous.peak;
-    if ((gap < 180 || settlingTail) && !newTick && !renewed && !reversed) {
+    // A small, still-shrinking interior packet can arrive late after the slide lands.
+    const delayedTail = previous.step.gallery === interiorGallery && sameDirection && previous.decayed &&
+      gap < 400 && amount <= previous.amount && amount <= previous.peak * .25;
+    if ((gap < 180 || settlingTail || delayedTail) && !newTick && !renewed && !reversed) {
       previous.hasTail = true;
       if (sameDirection) {
         previous.peak = Math.max(previous.peak, amount);

@@ -356,7 +356,8 @@ footer{
 }
 footer nav,.socials{position:absolute;left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:var(--footer-gap)}
 @media (pointer:fine) and (min-width:1025px){
-  footer{--footer-nav:calc(14.63% - 16px)}
+  /* At the bottom of an ultrawide screen, the footer can extend above the viewport. */
+  footer{--footer-nav:max(14.63% - 16px,100% - 100dvh + var(--pill-top) + var(--pill-height) + 24px)}
 }
 footer nav{top:max(var(--footer-nav),calc(var(--pill-top) + var(--pill-height) + 24px))}.socials{top:var(--footer-social)}
 footer .micro,footer .chapter-links a{font-size:var(--footer-text);letter-spacing:-.03em}
