@@ -35,7 +35,7 @@ body:has(dialog[open]){overflow:hidden}
   font:600 clamp(12px,.84vw,18px)/1 'Geist Mono',monospace;letter-spacing:-.04em;
   text-transform:uppercase;touch-action:none;
 }
-#preloader[open]{display:grid;grid-template-columns:1fr 1fr;align-items:center}
+#preloader[open]{display:block}
 #preloader::backdrop{background:var(--paper)}
 .loader-art{position:absolute;inset:0;display:grid;grid-template:100% / 100%;place-items:center;contain:strict;pointer-events:none}
 .loader-mark{position:relative;display:block;width:clamp(52px,4vw,88px)}
@@ -47,8 +47,19 @@ body:has(dialog[open]){overflow:hidden}
   box-shadow:0 0 0 110vmax var(--paper);
 }
 .loader-count{justify-self:end;font-variant-numeric:tabular-nums}
-.loader-label,.loader-count{position:relative;z-index:1;transition:opacity .18s}
-#preloader.departing :is(.loader-label,.loader-count){opacity:0}
+.loader-status{
+  position:absolute;inset:auto 16px calc(env(safe-area-inset-bottom,0px) + clamp(22px,4.5svh,56px));
+  z-index:1;display:grid;grid-template-columns:1fr 1fr;row-gap:clamp(10px,1.25vw,20px);transition:opacity .18s;
+}
+.loader-scale{
+  --tick-pitch:6px;--tick-height:clamp(12px,1.2vw,20px);
+  display:block;grid-column:1/-1;width:100%;height:var(--tick-height);
+}
+.loader-scale line{stroke-width:var(--tick-height);stroke-dasharray:1.5px calc(var(--tick-pitch) - 1.5px)}
+.loader-scale stop{stop-color:currentColor}
+@media(max-width:600px){.loader-scale{--tick-pitch:5px}}
+@media(min-width:1440px){.loader-status{inset-inline:24px}.loader-scale{--tick-pitch:8px}}
+#preloader.departing .loader-status{opacity:0}
 button,input,textarea{font:inherit;color:inherit}
 button,a{touch-action:manipulation}
 button{background:none;border:0;padding:0;cursor:pointer}
@@ -273,10 +284,17 @@ body:not(.intro-ready) .hero.first-visit :is(.hero-ground,.hero-house){visibilit
 }
 #build-slider:is(:hover,:focus-visible) .build-rail{transform:scaleY(3)}
 .process-frame{left:calc(var(--build-card) + 2 * var(--build-gap));width:var(--build-photo);z-index:1;background:var(--ink)}
+.enquiry{
+  --contact-slide:1;--contact-remaining:calc(1 - var(--contact-slide));
+  --contact-travel:calc(var(--build-card) + var(--build-gap));
+  isolation:isolate;
+}
 .contact-film-window{
   position:absolute;z-index:1;top:var(--build-vgap);bottom:var(--build-vgap);
   left:var(--build-gap);width:var(--build-photo);
+  transform:translateX(calc(var(--contact-remaining) * var(--contact-travel)));
 }
+/* Use the rounded overflow clip here so embedded WebKit paints the video layer. */
 .contact-film{inset:0}
 .contact-play:not([hidden]){
   position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);
@@ -286,11 +304,13 @@ body:not(.intro-ready) .hero.first-visit :is(.hero-ground,.hero-house){visibilit
   #interior-images :is(.zoom-base,.zoom-incoming){backface-visibility:hidden;transform:translateZ(0)}
 }
 .contact-film :is(video,canvas,img){display:block;width:100%;height:100%;object-fit:cover}
+.contact-film video{position:absolute;inset:0}
 .enquiry-form{
   --field-gap:calc(4 * var(--build-y));--field-side:calc(44 * var(--build-u));--field-indent:calc(50 * var(--build-u));
   --control-h:calc(94 * var(--build-y));--textarea-h:calc(164 * var(--build-y));--submit-h:calc(104 * var(--build-y));
   right:var(--build-gap);width:var(--build-card);background:var(--ink);color:#fff;
   display:flex;flex-direction:column;pointer-events:auto;overflow:auto;scrollbar-width:thin;
+  transform:translateX(calc(var(--contact-remaining) * var(--contact-travel)));
 }
 .form-head{
   position:absolute;top:calc(134 * var(--build-y));left:calc(34 * var(--build-u));right:calc(34 * var(--build-u));
@@ -579,11 +599,22 @@ body:has(#menu[open]) .mast{transform:none;transition:none}
   .process-card h3,.form-head h2{font-size:calc(32 * var(--build-u))}
   .process-kicker{margin-bottom:calc(20 * var(--build-y))}
   .process-description{margin-top:calc(20 * var(--build-y));font-size:calc(18 * var(--build-u));width:min(100%,calc(282 * var(--build-u)))}
-  .contact-film-window{
-    bottom:auto;height:calc(436 * var(--build-y));
-    left:var(--build-gap);
+  .enquiry{
+    --film-start-top:calc(390 * var(--build-y));--film-start-bottom:var(--build-vgap);
+    --film-end-top:var(--build-vgap);
+    --film-end-bottom:calc(100% - var(--film-end-top) - 436 * var(--build-y));
+    --contact-travel:calc(var(--view) - 456 * var(--build-y));
   }
-  .enquiry-form{top:calc(456 * var(--build-y));width:var(--build-card);text-align:center}
+  .contact-film-window{
+    left:var(--build-gap);
+    top:calc(var(--film-start-top) * var(--contact-remaining) + var(--film-end-top) * var(--contact-slide));
+    bottom:calc(var(--film-start-bottom) * var(--contact-remaining) + var(--film-end-bottom) * var(--contact-slide));
+    transform:none;
+  }
+  .enquiry-form{
+    top:calc(456 * var(--build-y));width:var(--build-card);text-align:center;
+    transform:translateY(calc(var(--contact-remaining) * var(--contact-travel)));
+  }
   .form-head{top:calc(74 * var(--build-y));inset-inline:calc(24 * var(--build-u))}
   .form-head h2 br{display:none}
   .form-head p{max-width:calc(280 * var(--build-u));margin-inline:auto}
@@ -617,9 +648,11 @@ body:has(#menu[open]) .mast{transform:none;transition:none}
   .fields label[data-valid]:has(textarea)::after{top:calc(27 * var(--build-y))}
   .form-end{bottom:calc(24 * var(--build-y))}
   .form-end button{font-size:calc(18 * var(--build-u))}
-  .enquiry .contact-film-window{
-    top:var(--build-row-seam);
-    bottom:var(--build-vgap);height:auto;transform:none;
+  .enquiry{
+    --film-start-top:var(--build-vgap);
+    --film-start-bottom:calc(100% - var(--build-vgap) - var(--form-height));
+    --film-end-top:var(--build-row-seam);--film-end-bottom:var(--build-vgap);
+    --contact-travel:calc(-1 * (var(--form-height) + var(--build-gap)));
   }
   footer{
     --footer-u:calc(100vw / 390);--footer-nav:7.1%;--footer-social:46.8%;--footer-mail:72.39%;--footer-legal:81.16%;
@@ -737,25 +770,26 @@ body:has(#menu[open]) .mast{transform:none;transition:none}
   #interior-slider .interior-rail{width:1px}
   .process-card{top:auto;bottom:var(--build-vgap);transform:translateY(calc((-100% - var(--build-vgap)) * var(--card-overlap,0)))}
   .process-frame{top:var(--build-vgap);bottom:calc(390 * var(--build-y))}
-  .contact-film-window{
-    top:var(--build-vgap);height:calc(436 * var(--build-y));
-  }
   .enquiry-form{width:calc(738 * var(--build-u))}
   .form-head h2{line-height:1}
 
 }
 @media (min-width:601px) and (max-width:1024px) and (orientation:portrait){
   .mask-title h2{translate:0 calc(var(--title-lift,0) * -35 * var(--art))}
-  /* The contact card keeps its authored height. The film takes the rest of the screen. */
+  :is(.construction,.enquiry){--build-photo-bottom:calc(370 * var(--view) / 1194 + 2 * var(--build-gap))}
   .enquiry{
     --build-y:min(var(--build-u),var(--view) / 850);
     --form-height:calc(728 * var(--build-y));
+    --contact-travel:calc(var(--form-height) + var(--build-gap));
   }
-  .enquiry .contact-film-window{
-    top:var(--build-gap);bottom:calc(var(--form-height) + 2 * var(--build-gap));height:auto;
+  .viewport > .enquiry .contact-film-window{
+    top:var(--build-gap);
+    /* Keep the original crop until the rising form reaches the video. */
+    bottom:max(var(--build-photo-bottom), calc(var(--contact-slide) * var(--contact-travel) + var(--build-gap)));
   }
   .enquiry .contact-film{transform:none}
   .enquiry-form{top:auto;bottom:var(--build-gap);height:var(--form-height)}
+  .viewport > .enquiry .enquiry-form{width:var(--build-card)}
   .form-head{inset-inline:calc(4 * var(--build-u))}
   .form-body{top:calc(236 * var(--build-y))}
   .fields textarea{padding-top:calc(40 * var(--build-y))}
@@ -839,7 +873,7 @@ body:has(#menu[open]) .mast{transform:none;transition:none}
   .drawing img{width:calc(var(--drawing-width) * .84 * var(--plan-u))}
   .wall-card{--wall-u:min(var(--art),100svh / 990)}
   .construction{--build-vgap:var(--build-gap)}
-  .process-frame{bottom:calc(370 * var(--build-y) + 2 * var(--build-gap))}
+  .process-frame{bottom:var(--build-photo-bottom)}
   .process-description{margin-top:calc(24 * var(--build-y))}
   .build-rail::before{--thumb:13.7963%;width:var(--thumb);left:calc(var(--build-progress,0) * (100% - var(--thumb)))}
   #interior-images{border-radius:calc(100 * var(--art))}

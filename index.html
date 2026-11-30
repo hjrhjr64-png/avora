@@ -44,17 +44,16 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="styles.css?v=20261129-vector-loader">
+  <link rel="stylesheet" href="styles.css?v=20261130-even-loader">
   <script defer src="content.js?v=20261129-bathroom"></script>
   <script defer src="smooth-corners.js"></script>
   <script defer src="frame-sequence.js"></script>
   <script defer src="scrub-film.js?v=20261129-tablet-buffer"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261129-vector-loader"></script>
+  <script defer src="site.js?v=20261130-even-loader"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">
-  <span class="loader-label" aria-hidden="true">Loading...</span>
   <span class="loader-art" aria-hidden="true">
     <span class="loader-mark">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 153 108" width="153" height="108" focusable="false">
@@ -62,7 +61,19 @@
       </svg>
     </span>
   </span>
-  <span class="loader-count" role="progressbar" aria-label="Loading site media" aria-valuenow="0">000%</span>
+  <div class="loader-status">
+    <span class="loader-label" aria-hidden="true">Loading</span>
+    <span class="loader-count" role="progressbar" aria-label="Loading site media" aria-valuenow="0">000%</span>
+    <svg class="loader-scale" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="loader-scale-ink" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100%" y2="0">
+          <stop offset="0"/>
+          <stop offset="0" stop-opacity=".22"/>
+        </linearGradient>
+      </defs>
+      <line x1="0" y1="50%" x2="100%" y2="50%" stroke="url(#loader-scale-ink)"/>
+    </svg>
+  </div>
 </dialog>
 <script>
   // Open before the hero is parsed so its entrance begins on the first visible frame.
@@ -193,9 +204,10 @@
         </div>
         <div class="form-end">
           <button type="submit">Submit application</button>
+          <button type="button" class="enquiry-repeat" hidden>Send again</button>
         </div>
       </form>
-      <div class="contact-film-window"><div class="contact-film"><video id="forest-film" muted loop playsinline preload="none"></video><button type="button" class="micro contact-play" hidden>Play video</button></div></div>
+      <div class="contact-film-window"><div class="contact-film"><img class="contact-still" alt=""><video id="forest-film" muted loop playsinline preload="none"></video><button type="button" class="micro contact-play" hidden>Play video</button></div></div>
     </section>
   </div>
 </div>

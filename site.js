@@ -84,6 +84,7 @@ const heroCopyFade = t => step(t, 0, .63);
 let buildEntry;
 const buildStart = 32.28;
 const filmArrival = 36.12;
+const filmSlideStart = 36.72;
 const formArrival = 38.04;
 const chapters = [
   ['home', 0], ['plans', 7.1], ['facades', facadesStop],
@@ -105,6 +106,7 @@ const villageCanvas = $('#village-frames');
 const villageStill = $('.village-still img');
 const modelFrame = $('.model-frame');
 const forestFilm = $('#forest-film');
+const contactStill = $('.contact-still');
 const contactPoster = compactMedia
   ? scrubPath('contact') + (devicePixelRatio * innerWidth > 1088 ? '-hd' : '') + '.webp'
   : devicePixelRatio * Math.max(innerWidth * .71, innerHeight * 16 / 9) > 1920
@@ -114,6 +116,7 @@ const interiorFrame = $('.interior-frame');
 const interiorTrack = $('#interior-images');
 const interiorCard = $('.interior-card');
 const buildCard = $('.process-card');
+const buildFrame = $('#build-images');
 const buildTrack = $('#build-track');
 const buildSlider = $('#build-slider');
 const buildCount = $('#build-count');
@@ -747,6 +750,9 @@ function visible(name, show) {
   return show;
 }
 let contactSource;
+function prepareContactStill() {
+  if (!contactStill.hasAttribute('src')) contactStill.src = contactPoster;
+}
 function prepareContactFilm(preload) {
   if (tabletDevice) {
     // Keep Safari's native range loading and its single inline video element across dialog moves.
@@ -1678,21 +1684,24 @@ const buildZoom = zoomGallery(stages, buildCopy, (index, revealCopy) => {
 function construction(t) {
   title('build-title', t, wallEnd, Math.min(wallEnd + .41, 31.07), 31.16, 31.72);
   if (t > 29.9 && t < 36.3) stages.forEach(loadImage);
-  const filmPosition = step(t, filmArrival, formArrival);
+  const filmPosition = motion.matches ? Number(t >= (filmArrival + formArrival) / 2) : step(t, filmSlideStart, formArrival);
+  const filmOpacity = motion.matches ? filmPosition : step(t, filmArrival, filmSlideStart);
   const adapted = adaptiveLayout.matches;
-  if (visible('construction', t >= buildEntry && t < formArrival)) {
+  if (visible('construction', t >= buildEntry && filmPosition < 1)) {
     const travel = reveal(t, buildEntry, buildStart);
     // Let the paired panels travel a little farther in the middle and approach
     // the final position more gently. Both endpoints stay exactly in place.
     const entrance = travel + .25 * travel * travel * (1 - travel);
-    const x = (adapted ? 0 : 1 - entrance) - filmPosition;
+    const x = adapted ? 0 : 1 - entrance;
     const y = adapted ? entrance - 1 : 0;
     scenes.construction.style.transform = 'translate3d(' + (100 * x) + '%, ' + (100 * y) + '%, 0)';
     const cardReveal = ease(range(entrance, .45, 1));
     buildCard.style.setProperty('--card-overlap', 1 - cardReveal);
     buildCard.inert = entrance < .98 || t > filmArrival;
-    const copyVisible = !textRevealOverlay.open && entrance >= .35 && t < formArrival;
-    buildZoom.set(buildAt(t), copyVisible, steppingGallery === buildGallery);
+    buildFrame.style.opacity = filmPosition > 0 ? 0 : 1;
+    buildFrame.inert = filmPosition > 0;
+    const copyVisible = !textRevealOverlay.open && entrance >= .35;
+    buildZoom.set(buildAt(t), copyVisible && t <= filmArrival, steppingGallery === buildGallery);
     buildCopy.style.visibility = copyVisible ? 'visible' : 'hidden';
     if (copyVisible && !buildCopyShown) revealCardLines(buildTextFields);
     buildCopyShown = copyVisible;
@@ -1700,20 +1709,21 @@ function construction(t) {
     buildCopyShown = false;
     buildZoom.reset();
   }
-  if (enquiryDialog.open) renderEnquiry(formArrival, 1);
-  else renderEnquiry(t, filmPosition);
+  if (enquiryDialog.open) renderEnquiry(formArrival, 1, 1);
+  else renderEnquiry(t, filmPosition, filmOpacity);
 }
 
-function renderEnquiry(t, filmPosition) {
-  if (t > 29.9 && !forestFilm.poster) forestFilm.poster = contactPoster;
+function renderEnquiry(t, filmPosition, filmOpacity) {
+  if (t > 29.9) prepareContactStill();
   if (t > 34 && !motion.matches && !forestFilm.hasAttribute('src')) prepareContactFilm();
-  const enquiry = visible('enquiry', t >= filmArrival);
+  const enquiry = visible('enquiry', filmOpacity > 0);
   const footerDeparture = range(t, END, END + height / unit);
   loopVideo(forestFilm, enquiry && footerDeparture < 1);
   if (!enquiry) return;
-  // The two scenes move left together, with a shared seam one viewport apart.
-  scenes.enquiry.style.transform = 'translateX(' + (100 * (1 - filmPosition)) + '%)';
-  contactForm.inert = t < formArrival;
+  // The same player fades over the gallery photo, then moves with the form.
+  scenes.enquiry.style.setProperty('--contact-slide', filmPosition);
+  filmWindow.style.opacity = filmOpacity;
+  contactForm.inert = filmWindow.inert = filmPosition < 1;
 }
 let lastStoryTick = 0;
 let stalledSince = 0, stalledFilm, previousPose;
@@ -1795,7 +1805,7 @@ function render() {
   if (focusOnArrival && Math.abs(focusOnArrival.getBoundingClientRect().top) <= 2) {
     const target = focusOnArrival;
     focusOnArrival = null;
-    if (target.id === 'contact') contactForm.elements.name.focus({preventScroll:true});
+    if (target.id === 'contact') (enquiryRepeat.hidden ? enquiryName : enquiryRepeat).focus({preventScroll:true});
     else if (target.id === 'plans' && plansOpen) planTrack.focus({preventScroll:true});
     else target.focus({preventScroll:true});
   }
@@ -1911,7 +1921,8 @@ function measure() {
   // A fast scroll still traverses the sweep of each filmed scene. Within the
   // plan rail the cards always follow the continuous page position directly.
   pacedSections = [[0, panoramaFront, 4], [panoramaFront, panoramaExit, panoramaTurnRate], [panoramaExit, 5.12, 2], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
-    [13.86, 17.05, 1.65], [wallStart, wallEnd, 4]];
+    [13.86, 17.05, 1.65], [wallStart, wallEnd, 4],
+    [filmArrival, filmSlideStart, 1.15], [filmSlideStart, formArrival, 2.2]];
   // The scene may be display:none on a direct link. Measure its actual card
   // template once per viewport size, outside the animation loop.
   const sample = planCards[0].cloneNode(true);
@@ -2437,9 +2448,7 @@ function preserveEnquiryBackground() {
     }
   }
   if (!picture) {
-    picture = new Image();
-    picture.alt = '';
-    picture.src = forestFilm.poster || contactPoster;
+    picture = contactStill.cloneNode();
   }
   frame.append(picture);
   frameWindow.append(frame);
@@ -2524,6 +2533,7 @@ const enquiryIntro = $('#enquiry-intro');
 const enquiryInputs = contactForm.querySelector('.fields');
 const enquiryConfirmation = contactForm.querySelector('.enquiry-confirmation');
 const enquirySubmit = contactForm.querySelector('button[type="submit"]');
+const enquiryRepeat = contactForm.querySelector('.enquiry-repeat');
 const enquiryName = contactForm.elements.name;
 const enquiryPhone = contactForm.elements.phone;
 const enquiryFields = [enquiryName, enquiryPhone, contactForm.elements.message];
@@ -2645,6 +2655,19 @@ for (const field of enquiryFields) {
     if (field.hasAttribute('aria-invalid')) validateEnquiryField(field);
   });
 }
+function showEnquiryConfirmation(confirmed) {
+  enquiryInputs.inert = confirmed;
+  enquiryConfirmation.hidden = enquiryRepeat.hidden = !confirmed;
+  enquiryIntro.hidden = enquirySubmit.hidden = confirmed;
+  formStatus.textContent = confirmed ? 'Draft prepared. Send it from your email app.' : '';
+}
+
+enquiryRepeat.addEventListener('click', () => {
+  showEnquiryConfirmation(false);
+  enquiryDraft.removeAttribute('href');
+  enquiryName.focus({preventScroll:true});
+});
+
 contactForm.addEventListener('submit', event => {
   event.preventDefault();
   if (enquiryInputs.inert) return;
@@ -2658,22 +2681,8 @@ contactForm.addEventListener('submit', event => {
   const [name, phone, message] = enquiryFields.map(field => field.value.trim());
   const body = 'Name: ' + name + '\nPhone: ' + phone + '\n\n' + message;
   enquiryDraft.href = 'mailto:artem@unfa-design.ru?subject=AVORA%20project%20enquiry&body=' + encodeURIComponent(body);
-  enquiryInputs.inert = true;
-  enquiryConfirmation.hidden = false;
-  enquiryIntro.hidden = true;
-  enquirySubmit.hidden = true;
-  formStatus.textContent = 'Draft prepared. Send it from your email app.';
+  showEnquiryConfirmation(true);
   formStatus.focus({preventScroll:true});
-  setTimeout(() => {
-    const returnFocus = document.activeElement === formStatus && !contactForm.inert;
-    enquiryInputs.inert = false;
-    enquiryConfirmation.hidden = true;
-    enquiryIntro.hidden = false;
-    enquirySubmit.hidden = false;
-    formStatus.textContent = '';
-    enquiryDraft.removeAttribute('href');
-    if (returnFocus) enquirySubmit.focus({preventScroll:true});
-  }, 2500);
   enquiryDraft.click();
 });
 let stageResizeTimer;
@@ -2717,9 +2726,9 @@ document.addEventListener('visibilitychange', schedule);
 motion.addEventListener('change', () => { measureMastMotion(); measureOpeningMotion(); schedule(); });
 observeSmoothCorners(all([
   '.plan-card', '.plan-stats > div', '.drawing', '#interior-images', '.interior-card',
-  '.wall-card', '.process-frame', '.process-card', '.contact-film', '#enquiry-form'
+  '.wall-card', '.process-frame', '.process-card', '#enquiry-form'
 ].join(',')));
-observeSmoothCorners(all('#enquiry-form input, #enquiry-form textarea, #enquiry-form button[type=submit]'),
+observeSmoothCorners(all('#enquiry-form input, #enquiry-form textarea, #enquiry-form .form-end button'),
   adaptiveLayout);
 measure();
 document.fonts.ready.then(measure);
@@ -2792,7 +2801,7 @@ function warmStory() {
   facadePreview.src = facadePoster;
   field.style.setProperty('--facade-atlas', 'url("' + facadePoster + '")');
   scenes.panorama.style.setProperty('--panorama-poster', 'url("' + villagePoster + '")');
-  forestFilm.poster = contactPoster;
+  prepareContactStill();
   if (!tabletDevice) {
     if (usesWallPng()) loadWallLayers(4);
     else wall.loadOnline();
@@ -2804,16 +2813,14 @@ function warmStory() {
 async function warmMedia(onProgress, signal) {
   await selectContactEncode();
   const paths = [...pageMedia()];
+  prepareContactStill();
   const images = all('img');
   images.forEach(loadImage);
   const fonts = openingFonts();
-  const poster = new Image();
-  forestFilm.poster = poster.src = contactPoster;
   const tasks = [
     ...paths.map(path => () => packagedMedia(path)),
     ...images.map(image => () => image.decode()),
-    ...fonts.map(font => () => font),
-    () => poster.decode()
+    ...fonts.map(font => () => font)
   ];
   let cursor = 0, finished = 0;
   async function worker() {
@@ -2881,7 +2888,9 @@ function startPreloader() {
   }
   overlay.addEventListener('close', startTextReveals, {once:true});
   const mark = overlay.querySelector('.loader-mark');
-  const count = overlay.querySelector('.loader-count');
+  const status = overlay.querySelector('.loader-status');
+  const count = status.querySelector('.loader-count');
+  const scaleStops = status.querySelectorAll('.loader-scale stop');
   overlay.setAttribute('data-tracking', '');
   let displayed = 0, ready = 0, lastValue = 0, previous = performance.now();
   const controller = new AbortController();
@@ -2927,6 +2936,7 @@ function startPreloader() {
     if (value !== lastValue) {
       count.textContent = String(value).padStart(3,'0') + '%';
       count.setAttribute('aria-valuenow', value);
+      for (const stop of scaleStops) stop.setAttribute('offset', value / 100);
       lastValue = value;
     }
     if (value < 100) requestAnimationFrame(update);
