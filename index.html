@@ -44,7 +44,7 @@
         };
       }
       if (desktopOpening && window.VideoDecoder && (!location.hash || ['#home', '#plans'].includes(location.hash))) {
-        const path = 'assets/scrub/house-dense-tablet.mp4';
+        const path = 'assets/scrub/house-dense-desktop.mp4';
         const controller = new AbortController();
         const options = {priority:'high', signal:controller.signal};
         earlyHouseOpening = {
@@ -61,7 +61,7 @@
   <script defer src="frame-sequence.js"></script>
   <script defer src="scrub-film.js?v=20261130-house-buffer"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261130-plans-priority"></script>
+  <script defer src="site.js?v=20261130-house-detail"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">

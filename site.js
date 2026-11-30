@@ -581,7 +581,7 @@ const house = createHouseFilm(
 );
 // The compact track has the same 511 authored poses and works across desktop
 // decoders. One renderer owns the canvas for both sets of source frames.
-const houseMotion = houseUsesRanges && window.VideoDecoder ? createHouseFilm('tablet') : null;
+const houseMotion = houseUsesRanges && window.VideoDecoder ? createHouseFilm('desktop') : null;
 let houseMotionVisible = false;
 let storyWarmRequested = false;
 let openingWarmDeadline;
@@ -1196,9 +1196,10 @@ function paintHousePose(index, now, snap, settled) {
     house.used = true;
     return;
   }
-  if (house.config && settled && shown === index) {
-    // The exact master group can sharpen a resting pose while the full file loads.
-    if (now - lastHouseAdvance >= 160) {
+  const masterReady = house.bytes || (!houseMotionVisible && house.frames.has(index));
+  if (house.config && (masterReady || (settled && shown === index))) {
+    // Use an exact master frame at rest, or continue in full resolution when its data is ready.
+    if (masterReady || now - lastHouseAdvance >= 160) {
       house.set(folder, position, total, false);
       const master = house.frames.get(index);
       if (master) {
@@ -2915,9 +2916,12 @@ function startPreloader() {
   const overlay = textRevealOverlay;
   const exitDuration = motion.matches ? 0 : 1150;
   const onlineExitAt = startupOpenedAt + onlineOpeningWindow - exitDuration;
+  const directPlans = location.hash === '#plans';
+  const waitForHouse = houseMotion && !motion.matches && (directPlans || !location.hash || location.hash === '#home');
+  const openingHousePose = directPlans ? morphMiddle : morphStart;
+  const houseBufferDeadline = onlineExitAt + 1000;
   if (!packagedMedia) {
     openingWarmDeadline = setTimeout(() => warmStory(true), 35000);
-    const directPlans = location.hash === '#plans';
     if (!directPlans || !houseMotion) loadVillageMotion();
     if (location.hash && !['#home', '#plans'].includes(location.hash)) warmStory(true);
     else {
@@ -2976,7 +2980,10 @@ function startPreloader() {
       displayed = Math.min(ready, displayed + (motion.matches ? 100 : (now - previous) / 8));
     } else {
       const elapsed = clamp((now - startupOpenedAt) / (onlineExitAt - startupOpenedAt));
-      displayed = Math.min(ready, elapsed * 100);
+      const waitingForHouse = waitForHouse && now < houseBufferDeadline &&
+        !houseMotion.bytes && !houseMotion.failed && !houseMotion.downloadFinished && !houseMotion.video &&
+        (houseMotion.download?.bufferedIndex ?? -1) < openingHousePose;
+      displayed = Math.min(ready, elapsed * 100, waitingForHouse ? 99 : 100);
     }
     previous = now;
     const value = Math.floor(displayed);
