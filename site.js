@@ -581,7 +581,7 @@ const house = createHouseFilm(
 );
 // The compact track has the same 511 authored poses and works across desktop
 // decoders. One renderer owns the canvas for both sets of source frames.
-const houseMotion = houseUsesRanges && window.VideoDecoder ? createHouseFilm('desktop') : null;
+const houseMotion = houseUsesRanges && window.VideoDecoder ? createHouseFilm('motion') : null;
 let houseMotionVisible = false;
 let storyWarmRequested = false;
 let openingWarmDeadline;
