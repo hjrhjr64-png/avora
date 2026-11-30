@@ -72,7 +72,7 @@ async function mediaSource(path) {
   const blob = await cachedMedia(path);
   return blob ? URL.createObjectURL(blob) : path;
 }
-let overlapSpan, interiorEntry, interiorEnd;
+let overlapSpan, interiorEnd;
 const facadesStop = 15.2;
 const facadeMaskEnd = 17.04;
 const interiorArrival = 18.05;
@@ -1497,7 +1497,7 @@ function facade(t) {
   maskTitle.style.opacity = maskOpacity;
   const heading = maskTitle.firstElementChild;
   heading.style.transform = 'none';
-  heading.style.opacity = copyOpacity * (1 - .72 * step(t, interiorEntry, interiorArrival));
+  heading.style.opacity = copyOpacity * (1 - .72 * step(t, facadeMaskEnd, interiorArrival));
 }
 const playingCardLines = new Map();
 
@@ -1580,15 +1580,15 @@ const interiorZoom = zoomGallery(interiors, interiorCopy, (index, revealCopy) =>
 });
 
 function interior(t) {
-  if (t > 14.5 && t < interiorEntry) interiors.slice(0, 3).forEach(loadImage);
+  if (t > 14.5 && t <= facadeMaskEnd) interiors.slice(0, 3).forEach(loadImage);
   if (t >= interiorEnd && t < interiorEnd + 2 && scrollDirection < 0) interiors.slice(-3).forEach(loadImage);
-  if (!visible('interiors', t >= interiorEntry && t < interiorEnd)) {
+  if (!visible('interiors', t > facadeMaskEnd && t < interiorEnd)) {
     interiorCopyShown = false;
     interiorZoom.reset();
     return;
   }
-  const entrance = range(t, interiorEntry, interiorArrival);
-  const enter = reveal(t, interiorEntry, interiorArrival);
+  const entrance = range(t, facadeMaskEnd, interiorArrival);
+  const enter = reveal(t, facadeMaskEnd, interiorArrival);
   const exit = referenceTravel(t, interiorExitStart, interiorEnd);
   scenes.interiors.style.transform = 'translate3d(' + (1 - enter) * 100 + '%, ' + -exit * 101 + '%, 0)';
   scenes.interiors.style.opacity = motion.matches ? 1 : referenceFade(exit);
@@ -1965,7 +1965,6 @@ function measure() {
   if (current < 2.1) heroCopyHeight = intro.offsetHeight || heroCopyHeight;
   unit = height * (portrait ? .82 : .75);
   overlapSpan = referenceCoverDistance * height / unit;
-  interiorEntry = interiorArrival - overlapSpan;
   buildEntry = buildStart - overlapSpan;
   interiorEnd = interiorExitStart + overlapSpan;
   const wallDisplay = scenes.wall.style.display;
