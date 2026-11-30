@@ -33,7 +33,8 @@
     if (location.protocol.startsWith('http') && !window.avoraPackagedMedia) {
       const phoneOpening = matchMedia('(max-width:600px) and (orientation:portrait)').matches;
       const desktopOpening = matchMedia('(min-width:1025px) and (pointer:fine)').matches;
-      if (phoneOpening || desktopOpening) {
+      const directPlans = desktopOpening && window.VideoDecoder && location.hash === '#plans';
+      if (phoneOpening || (desktopOpening && !directPlans)) {
         const path = phoneOpening ? 'assets/film/panorama-phone-motion.mp4' : 'assets/scrub/village-desktop-motion.mp4';
         earlyPanoramaOpening = {
           path,
@@ -60,7 +61,7 @@
   <script defer src="frame-sequence.js"></script>
   <script defer src="scrub-film.js?v=20261130-house-buffer"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261130-house-buffer"></script>
+  <script defer src="site.js?v=20261130-plans-priority"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">

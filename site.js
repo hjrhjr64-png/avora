@@ -584,6 +584,7 @@ const house = createHouseFilm(
 const houseMotion = houseUsesRanges && window.VideoDecoder ? createHouseFilm('tablet') : null;
 let houseMotionVisible = false;
 let storyWarmRequested = false;
+let openingWarmDeadline;
 
 const field = $('.facade-field');
 const facadeCanvas = $('.facade-turn');
@@ -2760,6 +2761,7 @@ render();
 function prepareOnlineMedia(t) {
   if (tabletDevice && adaptiveLayout.matches && t < 4.5) loadImage(villageStill);
   if (t >= 3.74 && t < 13.86) loadHouseMotion();
+  if (t < 5.12 || timeAt(window.scrollY) < 5.12) loadVillageMotion();
   if (t >= (tabletDevice ? 3.2 : panoramaTurnEnd) && !storyWarmed) warmStory(t >= 13.86);
   // Loaded films keep compressed packets through section exits and reversals.
   // If the initial download was interrupted, their regular seek paths remain available.
@@ -2816,6 +2818,8 @@ function warmStory(lateChapter = false) {
   storyWarmRequested = true;
   if (houseMotion && !lateChapter && !houseMotion.downloadFinished && !houseMotion.failed && !houseMotion.video) return;
   storyWarmed = true;
+  clearTimeout(openingWarmDeadline);
+  loadVillageMotion();
   // Initialize the indexes immediately. A visible pose can use its own group
   // while the original film continues streaming into the repeat-visit cache.
   village.loadOnline();
@@ -2887,6 +2891,13 @@ function firstVideoFrame(url) {
   });
 }
 
+function loadVillageMotion() {
+  if (villageMotion.loading) return;
+  const openingBuffered = () => warmStory();
+  villageMotion.loadOnline({firstPlayback:true, early:earlyPanoramaOpening, onDownloaded:openingBuffered})
+    .then(() => { if (!villageMotion.config) openingBuffered(); });
+}
+
 function loadHouseMotion() {
   if (!houseMotion || houseMotion.loading) return;
   const early = typeof earlyHouseOpening === 'undefined' ? null : earlyHouseOpening;
@@ -2905,19 +2916,13 @@ function startPreloader() {
   const exitDuration = motion.matches ? 0 : 1150;
   const onlineExitAt = startupOpenedAt + onlineOpeningWindow - exitDuration;
   if (!packagedMedia) {
-    const fallback = setTimeout(() => warmStory(true), 35000);
-    function openingBuffered() {
-      clearTimeout(fallback);
-      warmStory();
-    }
-    villageMotion.loadOnline({firstPlayback:true, early:earlyPanoramaOpening, onDownloaded:openingBuffered})
-      .then(() => { if (!villageMotion.config) openingBuffered(); });
-    if (location.hash && !['#home', '#plans'].includes(location.hash)) {
-      clearTimeout(fallback);
-      warmStory(true);
-    } else {
+    openingWarmDeadline = setTimeout(() => warmStory(true), 35000);
+    const directPlans = location.hash === '#plans';
+    if (!directPlans || !houseMotion) loadVillageMotion();
+    if (location.hash && !['#home', '#plans'].includes(location.hash)) warmStory(true);
+    else {
       loadHouseMotion();
-      if (location.hash === '#plans') warmStory();
+      if (directPlans) warmStory();
     }
   }
   if (!overlay.open) {
