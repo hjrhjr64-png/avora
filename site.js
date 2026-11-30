@@ -496,9 +496,11 @@ const panoramaMaster = !packagedMedia && !compactMedia && !tabletDevice && !land
   ? scrubPath('village', 'desktop') : villagePath;
 const village = new ScrubFilm(villageCanvas,{path:panoramaMaster,
   fallback:{asset:(folder,index) => sequenceAsset(folder,index,'jpg')}});
-// Both streams have the same dimensions, pose numbers and camera path. The
+// Both streams have the same pose numbers and camera path. The
 // smaller one covers movement while the original master is still downloading.
-const villageMotion = packagedMedia ? null : new ScrubFilm(villageCanvas, {path:panoramaMaster + '-motion', fallback:false});
+const openingPath = panoramaPixels <= 1920 && panoramaMaster === scrubPath('village','desktop')
+  ? scrubPath('village','1080') : panoramaMaster;
+const villageMotion = packagedMedia ? null : new ScrubFilm(villageCanvas, {path:openingPath + '-motion', fallback:false});
 const panoramaFront = 1.82;
 const panoramaTurnEnd = 3.74;
 // The rounded frame index reaches the last view near the end of the turn.
@@ -603,13 +605,16 @@ function createFacadeFilm(profile) {
   });
 }
 const facadeMaster = createFacadeFilm(packagedMedia ? detailProfile : standardFacadeDetail);
-const facadeMotion = facadeUsesRanges && window.VideoDecoder ? createFacadeFilm('desktop') : null;
+const facadeMotion = facadeUsesRanges && window.VideoDecoder ? createFacadeFilm('first') : null;
 let facadePose = facadeMotion || facadeMaster;
 function loadFacadeMotion() {
   if (!facadeMotion) return facadeMaster.loadOnline({seekKeys:true});
   if (facadeMotion.loading) return facadeMotion.loading;
-  const loadMaster = () => facadeMaster.loadOnline();
-  return facadeMotion.loadOnline({firstPlayback:true, onDownloaded:loadMaster})
+  const loadMaster = () => {
+    facadeMaster.loadOnline();
+    if (storyWarmed) warmStoryMasters();
+  };
+  return facadeMotion.loadOnline({firstPlayback:true, early:earlyFacadeOpening, onDownloaded:loadMaster})
     .then(() => { if (!facadeMotion.config) loadMaster(); });
 }
 const facadeTiles = Array.from({length:9}, (_, i) => {
@@ -1808,6 +1813,8 @@ function storyPosition(target, now) {
       const lead = stream ? stream.bufferedIndex - (wanted ?? 0) : Infinity;
       // Spend the buffered lead gradually so a cold turn can keep moving while
       // the remaining groups arrive, instead of repeatedly hitting their edge.
+      // Hold at the last available angle instead of accumulating unseen poses at the edge.
+      if (stream && lead <= 0 && wanted != null && film === facadeMotion) return current;
       const speed = stream ? speedLimit * (.22 + .78 * step(lead, 4, 42)) : speedLimit;
       return Math.min(target, end, current + elapsed * speed);
     }
@@ -2783,9 +2790,11 @@ render();
 function prepareOnlineMedia(t) {
   if (tabletDevice && adaptiveLayout.matches && t < 4.5) loadImage(villageStill);
   if (t >= panoramaFront && t < 13.86) loadHouseMotion();
-  if (t < 5.12 || timeAt(window.scrollY) < 5.12) loadVillageMotion();
+  const destination = timeAt(scrollY);
+  if (t < 5.12 || destination < 5.12) loadVillageMotion();
   if (t >= (tabletDevice ? 3.2 : panoramaTurnEnd) && !storyWarmed) warmStory(t >= 13.86);
-  if (t >= 10.5 && t < interiorArrival && !tabletDevice) loadFacadeMotion();
+  if (storyWarmed && !house.loading && t >= 3.74 && t < 13.86) warmStoryMasters();
+  if (!tabletDevice && ((t >= 10.5 && t < interiorArrival) || (destination >= 13.86 && destination < interiorArrival))) loadFacadeMotion();
   if (!laterMediaWarmed && t >= 12.6 && (t >= 16.3 || !facadeMotion || facadeMotion.downloadFinished || facadeMotion.failed)) warmLaterMedia();
   // Loaded films keep compressed packets through section exits and reversals.
   // If the initial download was interrupted, their regular seek paths remain available.
@@ -2843,14 +2852,17 @@ function warmStory(lateChapter = false) {
   if (houseMotion && !lateChapter && !houseMotion.downloadFinished && !houseMotion.failed && !houseMotion.video) return;
   storyWarmed = true;
   clearTimeout(openingWarmDeadline);
-  if (timeAt(scrollY) < 5.12 || villageMotion.loading) village.loadOnline();
-  // Initialize the indexes immediately. A visible pose can use its own group
-  // while the original film continues streaming into the repeat-visit cache.
-  house.loadOnline({seekKeys:!tabletDevice && !houseMotion?.bytes});
+  warmStoryMasters();
   if (!tabletDevice) loadFacadeMotion();
   facadePreview.src = facadePoster;
   field.style.setProperty('--facade-atlas', 'url("' + facadePoster + '")');
   scenes.panorama.style.setProperty('--panorama-poster', 'url("' + villagePoster + '")');
+}
+function warmStoryMasters() {
+  const facadesReady = !facadeMotion || facadeMotion.downloadFinished || facadeMotion.failed || facadeMotion.video;
+  const t = timeAt(scrollY);
+  if (facadesReady || (t >= 3.74 && t < 13.86)) house.loadOnline({seekKeys:!tabletDevice && !houseMotion?.bytes});
+  if (facadesReady && villageMotion.loading) village.loadOnline();
 }
 function warmLaterMedia() {
   laterMediaWarmed = true;
@@ -2919,7 +2931,7 @@ function loadVillageMotion() {
   if (villageMotion.loading) return;
   const openingBuffered = () => {
     loadHouseMotion();
-    if (storyWarmed) village.loadOnline();
+    if (storyWarmed) warmStoryMasters();
     else warmStory();
   };
   villageMotion.loadOnline({firstPlayback:true, early:earlyPanoramaOpening, onDownloaded:openingBuffered})

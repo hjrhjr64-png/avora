@@ -343,13 +343,20 @@ class ScrubFilm {
     const offsets = [0, ...ends.slice(0, -1)];
     const received = offsets.slice();
     const controller = new AbortController();
-    const deadline = setTimeout(() => controller.abort(), 30000);
+    let deadline;
+    const keepAlive = () => {
+      clearTimeout(deadline);
+      deadline = setTimeout(() => controller.abort(), 30000);
+    };
+    keepAlive();
     this.download = download;
     let nextPart = 0;
     let nextGroup = 0;
     try {
-      await Promise.all(ends.map(async (end, part) => {
-        const response = (!part && await firstResponse) ||
+      let nextRequest = 0;
+      const readPart = async part => {
+        const end = ends[part];
+        const response = (part === 0 && firstResponse ? await firstResponse : null) ||
           await fetch(this.path + '-' + part + '.bin', {signal:controller.signal, priority:part < 2 ? 'high' : 'auto'});
         if (!response.ok || !response.body) throw new Error('Unavailable film part');
         const reader = response.body.getReader();
@@ -360,6 +367,7 @@ class ScrubFilm {
             const {done, value} = await reader.read();
             if (done) break;
             if (received[part] + value.length > end) throw new Error('Oversized film part');
+            keepAlive();
             bytes.set(value, received[part]);
             received[part] += value.length;
             // Later slices can finish first. Decode only the contiguous prefix.
@@ -372,9 +380,22 @@ class ScrubFilm {
           controller.signal.removeEventListener('abort', cancel);
           await cancel();
         }
-      }));
+      };
+      // Keep the first decodable prefix ahead of later requests on constrained connections.
+      const worker = async () => {
+        while (nextRequest < ends.length && !controller.signal.aborted) await readPart(nextRequest++);
+      };
+      const idleTimeout = new Promise((_, reject) => {
+        controller.signal.addEventListener('abort', () => reject(new Error('Film download stalled')), {once:true});
+      });
+      await Promise.race([Promise.all(Array.from({length:Math.min(3, ends.length)}, worker)), idleTimeout]);
+      if (nextPart !== ends.length) throw new Error('Incomplete film');
       this.bytes = bytes;
       this.groups.clear();
+    } catch (error) {
+      // A failed tail must not discard the angles already available for reversal.
+      if (nextGroup) this.warmedRange = {begin:0, end:download.bufferedIndex + 1, data:{bytes, base:0}};
+      throw error;
     } finally {
       clearTimeout(deadline);
       controller.abort();
@@ -511,7 +532,7 @@ class ScrubFilm {
       if (online && preload && !preload.blocking && !preload.rangeOnly) {
         if (preload.seekKeys) this.loadSeekKeys(m).catch(() => {});
         this.preloadMovie(preload).catch(() => {}).finally(() => {
-          if (this.bytes) { this.releaseSeekDecoder(); this.seekPackets = null; }
+          if (this.bytes) { this.releaseSeekDecoder(); this.seekPackets = null; this.warmedRange = null; }
           this.downloadFinished = true;
           preload.onDownloaded?.();
           schedule();

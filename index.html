@@ -29,19 +29,29 @@
   <link rel="preload" href="assets/fonts/archivo-500.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     // Start the selected panorama motion stream before the deferred viewer boots.
-    let earlyPanoramaOpening, earlyHouseOpening;
+    let earlyPanoramaOpening, earlyHouseOpening, earlyFacadeOpening;
     if (location.protocol.startsWith('http') && !window.avoraPackagedMedia) {
       const phoneOpening = matchMedia('(max-width:600px) and (orientation:portrait)').matches;
       const desktopOpening = matchMedia('(min-width:1025px) and (pointer:fine)').matches;
       const directPlans = desktopOpening && window.VideoDecoder && location.hash === '#plans';
       const homeOpening = !location.hash || location.hash === '#home';
       if (homeOpening && (phoneOpening || desktopOpening)) {
-        const path = phoneOpening ? 'assets/film/panorama-phone-motion.mp4' : 'assets/scrub/village-desktop-motion.mp4';
+        const fullHD = Math.max(innerWidth, innerHeight * 16 / 9) * devicePixelRatio <= 1920;
+        const path = phoneOpening ? 'assets/film/panorama-phone-motion.mp4'
+          : 'assets/scrub/village-' + (fullHD ? '1080' : 'desktop') + '-motion.mp4';
         earlyPanoramaOpening = {
           path,
           index:fetch(path.replace(/\.mp4$/, '.json'), {priority:'high'}).catch(() => null),
           part:desktopOpening ? fetch(path.replace(/\.mp4$/, '-0.bin'), {priority:'high'}).catch(() => null) : null,
           response:phoneOpening ? fetch(path, {priority:'high'}).catch(() => null) : null
+        };
+      }
+      if (desktopOpening && window.VideoDecoder && location.hash === '#facades') {
+        const path = 'assets/scrub/facades-dense-first.mp4';
+        earlyFacadeOpening = {
+          path,
+          index:fetch(path.replace(/\.mp4$/, '.json'), {priority:'high'}).catch(() => null),
+          part:fetch(path.replace(/\.mp4$/, '-0.bin'), {priority:'high'}).catch(() => null)
         };
       }
       if (directPlans) {
@@ -60,9 +70,9 @@
   <script defer src="content.js?v=20261129-bathroom"></script>
   <script defer src="smooth-corners.js"></script>
   <script defer src="frame-sequence.js"></script>
-  <script defer src="scrub-film.js?v=20261130-house-buffer"></script>
+  <script defer src="scrub-film.js?v=20261130-part-buffer"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261130-staged-opening"></script>
+  <script defer src="site.js?v=20261130-opening-streams"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">
