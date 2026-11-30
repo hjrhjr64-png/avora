@@ -74,6 +74,7 @@ async function mediaSource(path) {
 }
 let overlapSpan, interiorEntry, interiorEnd;
 const facadesStop = 15.2;
+const facadeMaskEnd = 17.04;
 const interiorArrival = 18.05;
 const interiorFirstStop = 18.18;
 const interiorExitStart = 23.82;
@@ -1085,12 +1086,30 @@ const cardPitch = 5.58 / (planCards.length - 1);
 const planSpan = (planCards.length - 1) * cardPitch;
 let planUnit, planHeight, widePlanSpacing;
 
+// Reading stops refer to fully revealed poses on the original timeline.
+const titleReadingTimes = [5.08, facadeMaskEnd, wallTitleStop];
+let titleReadingStops = [];
+
 // Plan spacing controls the gap, while the vertical cards travel at page speed.
-function scrollAt(time) {
+function sceneScrollAt(time) {
   return time * unit + clamp(time - firstPlan, 0, planSpan) * (planUnit - unit);
 }
 
+function scrollAt(time) {
+  let y = sceneScrollAt(time);
+  for (const stop of titleReadingStops) {
+    if (time <= stop.time) break;
+    y += height / 2;
+  }
+  return y;
+}
+
 function timeAt(y) {
+  for (const stop of titleReadingStops) {
+    if (y < stop.y) break;
+    if (y <= stop.y + height / 2) return stop.time;
+    y -= height / 2;
+  }
   const planDistance = clamp(y - firstPlan * unit, 0, planSpan * planUnit);
   return (y - planDistance) / unit + planDistance / planUnit;
 }
@@ -1359,7 +1378,7 @@ function apertureProgress(t, start, middle, end, share) {
 }
 function facade(t) {
   const adapted = adaptiveLayout.matches;
-  const maskEnd = 17.04;
+  const maskEnd = facadeMaskEnd;
   const maskStart = adapted ? Math.min(15.62, maskEnd - overlapSpan) : maskEnd - overlapSpan;
   const lastPose = sampleFrame(150, facadeSamples);
   const folder = facadeFolder;
@@ -1369,7 +1388,7 @@ function facade(t) {
 
   const turnStart = 15.10;
   const pull = reveal(t, 13.86, turnStart);
-  const turn = turnProgress(t, turnStart, 17.04);
+  const turn = turnProgress(t, turnStart, maskEnd);
   const pose = Math.round(sampleFrame(1 + 149 * turn, facadeSamples));
 
   // Keep the outgoing 45 m² image throughout the pullback. The center turn
@@ -1886,6 +1905,8 @@ function measure() {
   const resized = unit && (width !== viewport.clientWidth || height !== timelineHeight);
   if (resized) finishCardLines();
   const previousTime = resized ? timeAt(window.scrollY) : null;
+  // A title pose spans many scroll pixels. Preserve the reader's place within it on resize.
+  const readingOffset = resized ? (window.scrollY - scrollAt(previousTime)) / height : 0;
   width = viewport.clientWidth;
   height = timelineHeight;
   portrait = adaptiveLayout.matches || matchMedia('(max-aspect-ratio:4/5)').matches;
@@ -1985,12 +2006,13 @@ function measure() {
   // Keep a vertical gap between consecutive cards, including those in opposite columns.
   const planPitch = usesPlanRail() ? height * (495 / 844) : planHeight + height * .12;
   planUnit = planPitch / cardPitch;
+  titleReadingStops = titleReadingTimes.map(time => ({time, y:sceneScrollAt(time)}));
   story.style.height = 'calc(' + scrollAt(END) + 'px + var(--stage-view,var(--view)))';
   pageScroll?.resize();
   measureOpeningMotion();
   for (const [id, time] of chapters) document.getElementById(id).style.top = Math.round(scrollAt(time)) + 'px';
   if (previousTime !== null && previousTime <= END) {
-    seekPage(scrollAt(previousTime));
+    seekPage(scrollAt(previousTime) + readingOffset * height);
   }
   schedule();
 }
