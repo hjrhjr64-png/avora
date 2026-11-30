@@ -29,7 +29,7 @@
   <link rel="preload" href="assets/fonts/archivo-500.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     // Start the selected panorama motion stream before the deferred viewer boots.
-    let earlyPanoramaOpening;
+    let earlyPanoramaOpening, earlyHouseOpening;
     if (location.protocol.startsWith('http') && !window.avoraPackagedMedia) {
       const phoneOpening = matchMedia('(max-width:600px) and (orientation:portrait)').matches;
       const desktopOpening = matchMedia('(min-width:1025px) and (pointer:fine)').matches;
@@ -42,15 +42,25 @@
           response:phoneOpening ? fetch(path, {priority:'high'}).catch(() => null) : null
         };
       }
+      if (desktopOpening && window.VideoDecoder && (!location.hash || ['#home', '#plans'].includes(location.hash))) {
+        const path = 'assets/scrub/house-dense-tablet.mp4';
+        const controller = new AbortController();
+        const options = {priority:'high', signal:controller.signal};
+        earlyHouseOpening = {
+          path, controller,
+          index:fetch(path.replace(/\.mp4$/, '.json'), options).catch(() => null),
+          response:fetch(path, options).catch(() => null)
+        };
+      }
     }
   </script>
   <link rel="stylesheet" href="styles.css?v=20261130-even-loader">
   <script defer src="content.js?v=20261129-bathroom"></script>
   <script defer src="smooth-corners.js"></script>
   <script defer src="frame-sequence.js"></script>
-  <script defer src="scrub-film.js?v=20261129-tablet-buffer"></script>
+  <script defer src="scrub-film.js?v=20261130-house-buffer"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261130-even-loader"></script>
+  <script defer src="site.js?v=20261130-house-buffer"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">

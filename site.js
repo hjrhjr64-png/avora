@@ -579,6 +579,11 @@ const house = createHouseFilm(
   tabletDevice ? 'ipad' : landscapeHandset ? 'tablet' : nativeHouse ? onlineDetail : detailProfile,
   houseUsesRanges ? [scrubPath('house-dense','hevc'), scrubPath('house-dense','compatible')] : undefined
 );
+// The compact track has the same 511 authored poses and works across desktop
+// decoders. One renderer owns the canvas for both sets of source frames.
+const houseMotion = houseUsesRanges && window.VideoDecoder ? createHouseFilm('tablet') : null;
+let houseMotionVisible = false;
+let storyWarmRequested = false;
 
 const field = $('.facade-field');
 const facadeCanvas = $('.facade-turn');
@@ -1173,71 +1178,86 @@ function renderPlanRail(t) {
   }
   plansOpen = open;
 }
-let fastMorph;
-const seekStride = 6;
-function prepareFastMorph() {
-  if (house.bytes || house.download || fastMorph || !houseUsesRanges || !house.config || !house.meta?.segmented || motion.matches) return;
-  const profile = house.path.endsWith('-hevc') ? 'hevc' : 'retina';
-  fastMorph = new ScrubFilm(houseCanvas, {path:scrubPath('morph-seek', profile), matte:'below', fallback:false});
-  // Decode only the requested GOP. The small compressed film stays available
-  // in both directions without retaining a whole sequence of decoded frames.
-  fastMorph.loadOnline({blocking:true});
-}
-let crossingMorph = false;
-let lastMorphPaint = 0;
-function showHousePose(target) {
-  const painted = house.shown?.index;
-  const now = performance.now();
-  let pose = target;
-  if (!motion.matches && !focusOnArrival && !(tabletDevice && house.failed) && painted != null && target >= morphStart) {
-    // Advance from the frame actually displayed, including while decoding lags behind a quick gesture.
-    if (painted < morphStart) {
-      pose = morphStart;
-    } else {
-      let distance = target - painted;
-      if ((target - morphMiddle) * (painted - morphMiddle) < 0) distance = morphMiddle - painted;
-      const budget = clamp(Math.round((now - lastMorphPaint) * .22), 1, 6);
-      pose = painted + clamp(distance, -budget, budget);
-    }
+let lastHouseAdvance = 0;
+function paintHousePose(index, now, snap, settled) {
+  const folder = index < morphStart ? orbitFolder : morphFolder;
+  const position = index < morphStart ? index + 1 : index - morphStart + 1;
+  const total = index < morphStart ? morphStart : sampleFrame(181);
+  const motionReady = houseMotion?.config && (!houseMotion.downloadFinished || houseMotion.bytes);
+  if (!motionReady || (house.bytes && !houseMotionVisible)) {
+    houseMotionVisible = false;
+    house.set(folder, position, total);
+    return;
   }
-  if (painted >= morphStart && target >= morphStart && !motion.matches && !focusOnArrival &&
-      fastMorph?.config && fastMorph.bytes) {
-    const delta = target - painted;
-    if (Math.abs(delta) >= 24) crossingMorph = true;
-    const grid = (painted - morphStart) / seekStride;
-    const sample = delta > 0 ? Math.floor(grid) + 1 : Math.ceil(grid) - 1;
-    const sourceIndex = morphStart + sample * seekStride;
-    if (crossingMorph && delta && Math.abs(sourceIndex - painted) <= Math.abs(delta)) {
-      // These positions come from the same Blender PNGs at their native size.
-      // Fine movements and off-grid destinations use the full 511-pose track.
-      fastMorph.set(morphFolder, sample + 1, fastMorph.meta.sizes.length, false);
-      const frame = fastMorph.frames.get(sample);
-      house.used = true;
-      if (frame) {
-        if (now - lastMorphPaint >= 1000 / 36) {
-          house.paint(frame, morphFolder, sourceIndex);
-          lastMorphPaint = now;
-        }
-        schedule();
-      }
-      return;
-    }
-  }
-  crossingMorph = false;
-  if (pose < morphStart) house.set(orbitFolder, pose, morphStart);
-  else house.set(morphFolder, pose - morphStart + 1, sampleFrame(181));
 
   const shown = house.shown?.index;
+  if (settled && shown === index && !houseMotionVisible) {
+    house.used = true;
+    return;
+  }
+  if (house.config && settled && shown === index) {
+    // The exact master group can sharpen a resting pose while the full file loads.
+    if (now - lastHouseAdvance >= 160) {
+      house.set(folder, position, total, false);
+      const master = house.frames.get(index);
+      if (master) {
+        house.paint(master, folder, index);
+        houseMotionVisible = false;
+        return;
+      }
+    } else schedule();
+  }
+
+  houseMotion.set(folder, position, total, false);
+  house.wanted = houseMotion.wanted;
+  house.used = true;
+  const next = houseMotion.frameBetween(index, snap ? undefined : shown);
+  if (next == null || next === shown) return;
+  house.paint(houseMotion.frames.get(next), next < morphStart ? orbitFolder : morphFolder, next, false, houseMotion.meta);
+  houseMotionVisible = true;
+}
+
+function showHousePose(target, follow = true) {
+  const index = target < morphStart ? target - 1 : target;
+  const painted = house.shown?.index;
+  const now = performance.now();
+  const snap = motion.matches || focusOnArrival || (tabletDevice && house.failed) || !follow;
+  let next = index;
+  if (!snap && painted != null && index >= morphStart) {
+    // Advance from the frame actually displayed, including while decoding trails a quick gesture.
+    if (painted < morphStart) {
+      next = morphStart;
+    } else {
+      let distance = index - painted;
+      if ((index - morphMiddle) * (painted - morphMiddle) < 0) distance = morphMiddle - painted;
+      const bufferedEnd = houseMotionVisible && distance > 0 && houseMotion?.download
+        ? houseMotion.download.bufferedIndex : Infinity;
+      const lead = Math.max(0, bufferedEnd - painted);
+      const elapsed = now - lastHouseAdvance;
+      // Spend a small buffer over several paints so the turn keeps moving while the next group arrives.
+      const speed = .22 + .78 * range(lead, 12, 48);
+      const interval = 16 + 36 * (1 - range(lead, 8, 28));
+      if (lead > 0 && elapsed < interval && lead < 28) {
+        house.used = houseMotion.used = true;
+        schedule();
+        return;
+      }
+      const budget = clamp(Math.round(elapsed * .22 * speed), 1, lead < 28 ? 2 : 6);
+      next = painted + clamp(distance, -budget, Math.min(budget, lead));
+    }
+  }
+  paintHousePose(next, now, snap, next === index);
+  const shown = house.shown?.index;
   if (shown != null && shown !== painted) {
-    lastMorphPaint = now;
-    if (shown !== (target < morphStart ? target - 1 : target)) schedule();
+    lastHouseAdvance = now;
+    if (shown !== index) schedule();
   }
 }
 function houseAndPlans(t) {
   const active = visible('geometry', t >= 5.12 && t < interiorArrival);
   if (t > (tabletDevice ? 3.2 : 4.4) && t < 5.12) {
     // Only the entrance pose is needed while the panorama is still on screen.
-    house.set(orbitFolder, 1, 150);
+    showHousePose(1, false);
   }
   if (!active) {
     plansOpen = false;
@@ -1270,7 +1290,7 @@ function houseAndPlans(t) {
       modelFrame.style.width = '';
       modelFrame.style.left = '';
     }
-    house.set(morphFolder, sampleFrame(181), sampleFrame(181));
+    showHousePose(morphEnd, false);
     return;
   }
   modelFrame.style.visibility = '';
@@ -1740,7 +1760,8 @@ function storyPosition(target, now) {
     : current > 15.10 && current <= 17.05 ? facadePose
     : current >= panoramaFront && current <= panoramaTurnEnd ? panoramaPlayer : null;
   const wanted = film?.wanted?.index, drawn = film?.shown?.index;
-  const stride = !packagedMedia && film === panoramaPlayer ? 6 : film === facadePose ? (film.bytes ? 12 : 36) : (film?.bytes ? 8 : 24);
+  const buffered = film?.bytes || (film === house && houseMotionVisible && houseMotion?.bytes);
+  const stride = !packagedMedia && film === panoramaPlayer ? 6 : film === facadePose ? (film.bytes ? 12 : 36) : (buffered ? 8 : 24);
   const waiting = !film?.failed && wanted != null && (film !== facadePose || wanted > 0) &&
     (drawn == null || Math.abs(wanted - drawn) > stride);
   if (waiting) {
@@ -1801,7 +1822,7 @@ function render() {
   frameSequences.forEach(sequence => sequence.endRender());
   house.endRender();
   facadePose.endRender();
-  fastMorph?.endRender();
+  houseMotion?.endRender();
   if (focusOnArrival && Math.abs(focusOnArrival.getBoundingClientRect().top) <= 2) {
     const target = focusOnArrival;
     focusOnArrival = null;
@@ -2738,10 +2759,10 @@ render();
 
 function prepareOnlineMedia(t) {
   if (tabletDevice && adaptiveLayout.matches && t < 4.5) loadImage(villageStill);
-  if (t >= (tabletDevice ? 3.2 : panoramaTurnEnd) && !storyWarmed) warmStory();
+  if (t >= 3.74 && t < 13.86) loadHouseMotion();
+  if (t >= (tabletDevice ? 3.2 : panoramaTurnEnd) && !storyWarmed) warmStory(t >= 13.86);
   // Loaded films keep compressed packets through section exits and reversals.
   // If the initial download was interrupted, their regular seek paths remain available.
-  if (t >= 5.12 && t < 13.86 && house.shown) prepareFastMorph();
   if (tabletDevice && t > 10.5 && t < interiorEnd) facadePose.loadOnline({seekKeys:true});
   if (t > 12.6 && t < 19.05) facadePose.warmExit();
   if (t > interiorExitStart - 1.5 && t < wallFirstArrival) {
@@ -2790,13 +2811,15 @@ async function warmOpening(onProgress) {
   await Promise.allSettled(tasks.map(task => task.finally(() => onProgress(++finished / tasks.length))));
 }
 
-function warmStory() {
+function warmStory(lateChapter = false) {
   if (storyWarmed) return;
+  storyWarmRequested = true;
+  if (houseMotion && !lateChapter && !houseMotion.downloadFinished && !houseMotion.failed && !houseMotion.video) return;
   storyWarmed = true;
   // Initialize the indexes immediately. A visible pose can use its own group
   // while the original film continues streaming into the repeat-visit cache.
   village.loadOnline();
-  house.loadOnline({seekKeys:!tabletDevice});
+  house.loadOnline({seekKeys:!tabletDevice && !houseMotion?.bytes});
   if (!tabletDevice) facadePose.loadOnline({seekKeys:true});
   facadePreview.src = facadePoster;
   field.style.setProperty('--facade-atlas', 'url("' + facadePoster + '")');
@@ -2864,19 +2887,38 @@ function firstVideoFrame(url) {
   });
 }
 
+function loadHouseMotion() {
+  if (!houseMotion || houseMotion.loading) return;
+  const early = typeof earlyHouseOpening === 'undefined' ? null : earlyHouseOpening;
+  const controller = early?.controller ?? new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 25000);
+  function houseBuffered() {
+    clearTimeout(deadline);
+    if (storyWarmRequested) warmStory();
+  }
+  houseMotion.loadOnline({firstPlayback:true, early, signal:controller.signal, onDownloaded:houseBuffered})
+    .then(() => { if (!houseMotion.config) houseBuffered(); });
+}
+
 function startPreloader() {
   const overlay = textRevealOverlay;
   const exitDuration = motion.matches ? 0 : 1150;
   const onlineExitAt = startupOpenedAt + onlineOpeningWindow - exitDuration;
   if (!packagedMedia) {
-    const fallback = setTimeout(warmStory, 35000);
+    const fallback = setTimeout(() => warmStory(true), 35000);
     function openingBuffered() {
       clearTimeout(fallback);
       warmStory();
     }
     villageMotion.loadOnline({firstPlayback:true, early:earlyPanoramaOpening, onDownloaded:openingBuffered})
       .then(() => { if (!villageMotion.config) openingBuffered(); });
-    if (location.hash && location.hash !== '#home') openingBuffered();
+    if (location.hash && !['#home', '#plans'].includes(location.hash)) {
+      clearTimeout(fallback);
+      warmStory(true);
+    } else {
+      loadHouseMotion();
+      if (location.hash === '#plans') warmStory();
+    }
   }
   if (!overlay.open) {
     // The HTML timeout can reveal the page before its deferred scripts arrive.

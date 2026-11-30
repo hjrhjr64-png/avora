@@ -290,7 +290,7 @@ class ScrubFilm {
       } catch { /* The original motion file supports the same frame index. */ }
     }
     const response = firstPlayback
-      ? await (matchingEarly?.response ?? fetch(this.remoteVideo, {priority:'high', signal}))
+      ? (await matchingEarly?.response ?? await fetch(this.remoteVideo, {priority:'high', signal}))
       : await fetchFullFilm(this.remoteVideo, signal);
     if (!response?.ok) throw new Error('Unavailable film ' + this.remoteVideo);
     const minimum = this.starts.at(-1);
@@ -413,12 +413,14 @@ class ScrubFilm {
   }
   paintSeekKey(folder, index, count) {
     if (!this.seekPackets || !this.config) return;
-    const shown = this.shown?.folder === folder ? this.shown.index : null;
+    const shown = this.shown?.index;
     const first = this.offset(folder);
     let nearest;
     for (const key of this.seekPackets.keys()) {
       if (key < first || key >= first + count) continue;
-      if (shown != null && (key - shown) * (index - key) < 0) continue;
+      // All folders in this film share the same index. A key past the
+      // requested pose can turn an orbit-to-morph handoff into a reversal.
+      if (shown == null ? key > index : (key - shown) * (index - key) < 0) continue;
       if (nearest == null || Math.abs(index - key) < Math.abs(index - nearest)) nearest = key;
     }
     if (nearest == null || nearest === shown) return;
@@ -456,9 +458,10 @@ class ScrubFilm {
     const manifestPath = this.path + '.json';
     const early = preload?.early;
     const indexRequest = online && early?.path === this.path + '.mp4' ? early.index : null;
+    const fetchIndex = () => fetch(manifestPath, {signal:preload?.signal});
     const [blob, manifest] = await Promise.all([
       online ? null : cachedMedia(this.path + '.mp4'),
-      online ? (indexRequest ? indexRequest.then(response => response?.ok ? response : fetch(manifestPath)) : fetch(manifestPath)).then(response => {
+      online ? (indexRequest ? indexRequest.then(response => response?.ok ? response : fetchIndex()) : fetchIndex()).then(response => {
         if (!response.ok) throw new Error('Missing film index ' + manifestPath);
         return response;
       }) : cachedMedia(manifestPath)
@@ -726,15 +729,15 @@ class ScrubFilm {
         schedule();
       });
   }
-  paint(source, folder, index, still = false) {
+  paint(source, folder, index, still = false, meta = this.meta) {
     if (this.matteLayout) this.matte ??= new MatteCanvas(this.canvas, this.matteLayout === 'side');
     if (this.rasterWidth) {
       const fullWidth = still
         ? source.width
-        : (this.meta.crop?.[4] ?? this.meta.planes?.[0] ?? this.meta.width / (this.matte?.sideBySide ? 2 : 1));
+        : (meta.crop?.[4] ?? meta.planes?.[0] ?? meta.width / (this.matte?.sideBySide ? 2 : 1));
       const fullHeight = still
         ? source.height
-        : (this.meta.crop?.[5] ?? this.meta.planes?.[1] ?? this.meta.height / (this.matte && !this.matte.sideBySide ? 2 : 1));
+        : (meta.crop?.[5] ?? meta.planes?.[1] ?? meta.height / (this.matte && !this.matte.sideBySide ? 2 : 1));
       const w = Math.min(this.rasterWidth, fullWidth),
         ratio = fullHeight / fullWidth;
       if (this.canvas.width !== w || this.canvas.height !== Math.round(w * ratio)) {
@@ -742,10 +745,19 @@ class ScrubFilm {
         this.canvas.height = Math.round(w * ratio);
       }
     }
-    if (this.matte) this.matte.draw(source, still, this.meta?.crop, this.meta?.planes);
+    if (this.matte) this.matte.draw(source, still, meta?.crop, meta?.planes);
     else if (this.draw) this.draw(this.context, source);
     else this.context.drawImage(source, 0, 0, this.canvas.width, this.canvas.height);
     this.shown = {folder, position: index + 1 - this.offset(folder), index};
+  }
+  frameBetween(index, shown) {
+    if (this.frames.has(index)) return index;
+    if (shown == null) return;
+    let nearest = shown;
+    for (const frame of this.frames.keys()) {
+      if ((frame > nearest && frame <= index) || (frame < nearest && frame >= index)) nearest = frame;
+    }
+    if (nearest !== shown) return nearest;
   }
   set(folder, pose, total, paint = true) {
     this.used = true;
@@ -776,14 +788,8 @@ class ScrubFilm {
       if (paint && (this.shown?.index !== index || this.shown.frame)) {
         if (frame) this.paint(frame, folder, index);
         else if (this.shown?.folder === folder) {
-          const from = this.shown.index;
-          const candidates = [...this.frames.keys()].filter(
-            (i) => (from < i && i <= index) || (index <= i && i < from)
-          );
-          if (candidates.length) {
-            const next = index > from ? Math.max(...candidates) : Math.min(...candidates);
-            this.paint(this.frames.get(next), folder, next);
-          }
+          const next = this.frameBetween(index, this.shown.index);
+          if (next != null) this.paint(this.frames.get(next), folder, next);
         }
       }
       if (paint && !frame && !this.bytes && this.shown?.index !== index) this.paintSeekKey(folder, index, total);
