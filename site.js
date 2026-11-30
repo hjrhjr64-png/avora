@@ -994,7 +994,8 @@ function measureOpeningMotion() {
   ];
 }
 function heroAndVillage(t, openingHeaderBottom) {
-  const exitEnd = panoramaExit + overlapSpan;
+  const liftStart = motion.matches ? panoramaExit : panoramaLiftStart;
+  const exitEnd = liftStart + overlapSpan;
   // On touch the forward animation uses the compositor scroll timeline. A fast
   // rewind must instead follow the visible house while physical scroll is ahead.
   if (adaptiveLayout.matches && touchViewport.matches) {
@@ -1067,12 +1068,9 @@ function heroAndVillage(t, openingHeaderBottom) {
       villageCanvas.style.transform = 'translate3d(-50%,calc(-50% + ' + offset + 'px),0) scale(' + zoom + ')';
     }
     if (adaptiveLayout.matches) scenes.panorama.style.setProperty('--still',step(t,panoramaTurnEnd,panoramaExit));
-    const leave = step(t, motion.matches ? panoramaExit : panoramaLiftStart, exitEnd);
-    const veil = motion.matches ? 1 : referenceFade(leave);
-    scenes.panorama.style.opacity = veil;
-    scenes.panorama.style.transform = 'translate3d(0,' + -visibleStageHeight * leave + 'px,0)';
+    slideSceneUp(scenes.panorama, referenceTravel(t, liftStart, exitEnd));
   }
-  title('shape-title', t, panoramaExit + .55 * overlapSpan, exitEnd, 5.22, 5.86);
+  title('shape-title', t, panoramaExit + .55 * overlapSpan, panoramaExit + overlapSpan, 5.22, 5.86);
 }
 // A single monotone pose axis spans both clips. Pose 150 is also the
 // first morph pose. Cards and the section exit follow the same clock.
@@ -1579,6 +1577,11 @@ const interiorZoom = zoomGallery(interiors, interiorCopy, (index, revealCopy) =>
   if (revealCopy) revealCardLines(interiorTextFields);
 });
 
+function slideSceneUp(scene, progress, leftPercent = 0) {
+  scene.style.transform = 'translate3d(' + leftPercent + '%, ' + -progress * 101 + '%, 0)';
+  scene.style.opacity = motion.matches ? 1 : referenceFade(progress);
+}
+
 function interior(t) {
   if (t > 14.5 && t <= facadeMaskEnd) interiors.slice(0, 3).forEach(loadImage);
   if (t >= interiorEnd && t < interiorEnd + 2 && scrollDirection < 0) interiors.slice(-3).forEach(loadImage);
@@ -1590,8 +1593,7 @@ function interior(t) {
   const entrance = range(t, facadeMaskEnd, interiorArrival);
   const enter = reveal(t, facadeMaskEnd, interiorArrival);
   const exit = referenceTravel(t, interiorExitStart, interiorEnd);
-  scenes.interiors.style.transform = 'translate3d(' + (1 - enter) * 100 + '%, ' + -exit * 101 + '%, 0)';
-  scenes.interiors.style.opacity = motion.matches ? 1 : referenceFade(exit);
+  slideSceneUp(scenes.interiors, exit, (1 - enter) * 100);
   const copyVisible = !textRevealOverlay.open && entrance >= (motion.matches ? .5 : .67);
   interiorZoom.set(interiorGallery.at(t), copyVisible, steppingGallery === interiorGallery);
   interiorCopy.style.visibility = copyVisible ? 'visible' : 'hidden';
@@ -1789,11 +1791,13 @@ function renderEnquiry(t, filmPosition, filmOpacity) {
   filmWindow.style.opacity = filmOpacity;
   contactForm.inert = filmWindow.inert = filmPosition < 1;
 }
-let lastStoryTick = 0;
+let lastStoryTick = 0, lastStoryTarget = 0;
 let stalledSince = 0, stalledFilm, previousPose;
 let pacedSections = [];
 function storyPosition(target, now) {
   const elapsed = Math.min(50, Math.max(0, now - lastStoryTick)) / 1000;
+  const previousTarget = lastStoryTarget;
+  lastStoryTarget = target;
   lastStoryTick = now;
   if (!openingRendered || focusOnArrival || motion.matches || target === current) return target;
   if (current >= firstPlan && current <= 13.86 && target >= firstPlan && target <= 13.86) return target;
@@ -1802,7 +1806,7 @@ function storyPosition(target, now) {
   // past them. Reduced motion and chapter links bypass this visual clock.
   const film = current >= 5.23 && current <= 6.8 ? house
     : current > 15.10 && current <= 17.05 ? facadePose
-    : current >= panoramaFront && current <= panoramaTurnEnd ? panoramaPlayer : null;
+    : current >= panoramaFront && current < panoramaLiftStart ? panoramaPlayer : null;
   const wanted = film?.wanted?.index, drawn = film?.shown?.index;
   const buffered = film?.bytes || (film === house && houseMotionVisible && houseMotion?.bytes);
   const stride = !packagedMedia && film === panoramaPlayer ? 6 : film === facadePose ? (film.bytes ? 12 : 36) : (buffered ? 8 : 24);
@@ -1821,10 +1825,11 @@ function storyPosition(target, now) {
   }
   for (let n = 0; n < pacedSections.length; n++) {
     const [start, end, rate] = pacedSections[direction > 0 ? n : pacedSections.length - 1 - n];
-    // Fast gestures carry the turn's speed into the lift, then accelerate.
-    const speedLimit = start === panoramaExit
-      ? panoramaTurnRate + (rate - panoramaTurnRate) * step(current, start, start + .32)
-      : rate;
+    // The final still follows wheel/touch travel directly, just like the hall.
+    // If the camera turn is behind a fast gesture, pay off that distance over
+    // several paints even when the physical scroll has already stopped.
+    const scrollTravel = start === panoramaLiftStart
+      ? direction * (clamp(target, start, end) - clamp(previousTarget, start, end)) : 0;
     if (direction > 0 && current < end && target > start) {
       if (current < start) return start;
       const stream = start === panoramaFront && panoramaPlayer === villageMotion ? villageMotion?.download
@@ -1834,11 +1839,11 @@ function storyPosition(target, now) {
       // the remaining groups arrive, instead of repeatedly hitting their edge.
       // Hold at the last available angle instead of accumulating unseen poses at the edge.
       if (stream && lead <= 0 && wanted != null && film === facadeMotion) return current;
-      const speed = stream ? speedLimit * (.22 + .78 * step(lead, 4, 42)) : speedLimit;
-      return Math.min(target, end, current + elapsed * speed);
+      const speed = stream ? rate * (.22 + .78 * step(lead, 4, 42)) : rate;
+      return Math.min(target, end, current + Math.max(scrollTravel, elapsed * speed));
     }
     if (direction < 0 && current > start && target < end)
-      return current > end ? end : Math.max(target, start, current - elapsed * speedLimit);
+      return current > end ? end : Math.max(target, start, current - Math.max(scrollTravel, elapsed * rate));
   }
   return target;
 }
@@ -1991,7 +1996,7 @@ function measure() {
   wallEnd = wallFadeStart + .35;
   // A fast scroll still traverses the sweep of each filmed scene. Within the
   // plan rail the cards always follow the continuous page position directly.
-  pacedSections = [[0, panoramaFront, 4], [panoramaFront, panoramaExit, panoramaTurnRate], [panoramaExit, 5.12, 2], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
+  pacedSections = [[0, panoramaFront, 4], [panoramaFront, panoramaLiftStart, panoramaTurnRate], [panoramaLiftStart, 5.12, 2], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
     [13.86, 15.10, 1.65], [15.10, 17.05, packagedMedia ? 1.65 : .77], [wallStart, wallEnd, 4],
     [filmArrival, filmSlideStart, 1.15], [filmSlideStart, formArrival, 2.2]];
   // The scene may be display:none on a direct link. Measure its actual card
