@@ -34,7 +34,8 @@
       const phoneOpening = matchMedia('(max-width:600px) and (orientation:portrait)').matches;
       const desktopOpening = matchMedia('(min-width:1025px) and (pointer:fine)').matches;
       const directPlans = desktopOpening && window.VideoDecoder && location.hash === '#plans';
-      if (phoneOpening || (desktopOpening && !directPlans)) {
+      const homeOpening = !location.hash || location.hash === '#home';
+      if (homeOpening && (phoneOpening || desktopOpening)) {
         const path = phoneOpening ? 'assets/film/panorama-phone-motion.mp4' : 'assets/scrub/village-desktop-motion.mp4';
         earlyPanoramaOpening = {
           path,
@@ -43,7 +44,7 @@
           response:phoneOpening ? fetch(path, {priority:'high'}).catch(() => null) : null
         };
       }
-      if (desktopOpening && window.VideoDecoder && (!location.hash || ['#home', '#plans'].includes(location.hash))) {
+      if (directPlans) {
         const path = 'assets/scrub/house-dense-motion.mp4';
         const controller = new AbortController();
         const options = {priority:'high', signal:controller.signal};
@@ -61,7 +62,7 @@
   <script defer src="frame-sequence.js"></script>
   <script defer src="scrub-film.js?v=20261130-house-buffer"></script>
   <script defer src="assets/vendor/lenis-1.1.9.min.js"></script>
-  <script defer src="site.js?v=20261130-house-motion-parts"></script>
+  <script defer src="site.js?v=20261130-staged-opening"></script>
 </head>
 <body>
 <dialog id="preloader" aria-label="Loading AVORA">

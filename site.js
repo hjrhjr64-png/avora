@@ -507,6 +507,7 @@ const panoramaExit = 3.82;
 const panoramaTurnRate = packagedMedia ? 2.2 : .62;
 let panoramaPlayer = village;
 let storyWarmed = false;
+let laterMediaWarmed = false;
 function showVillage(pose, paint = true) {
   let player = village;
   if (villageMotion && !villageMotion.failed && (villageMotion.video || villageMotion.config) &&
@@ -601,7 +602,16 @@ function createFacadeFilm(profile) {
       companionAsset:(_,index) => sequenceAsset(models+'facade-center',index)} : false
   });
 }
-const facadePose = createFacadeFilm(packagedMedia ? detailProfile : standardFacadeDetail);
+const facadeMaster = createFacadeFilm(packagedMedia ? detailProfile : standardFacadeDetail);
+const facadeMotion = facadeUsesRanges && window.VideoDecoder ? createFacadeFilm('desktop') : null;
+let facadePose = facadeMotion || facadeMaster;
+function loadFacadeMotion() {
+  if (!facadeMotion) return facadeMaster.loadOnline({seekKeys:true});
+  if (facadeMotion.loading) return facadeMotion.loading;
+  const loadMaster = () => facadeMaster.loadOnline();
+  return facadeMotion.loadOnline({firstPlayback:true, onDownloaded:loadMaster})
+    .then(() => { if (!facadeMotion.config) loadMaster(); });
+}
 const facadeTiles = Array.from({length:9}, (_, i) => {
   const tile = document.createElement('div');
   const col = i % 3, row = Math.floor(i / 3);
@@ -1391,6 +1401,14 @@ function facade(t) {
   const posterReady = packagedMedia || (facadePreview.complete && facadePreview.naturalWidth > 0);
   const useAtlas = pose > 1 || (adapted && (pull === 1 || !posterReady));
   if (pose === 1 && (!useAtlas || pull < 1)) facadePose.shown = null;
+  if (facadeMotion && facadePose === facadeMotion) {
+    if (facadeMotion.failed || (facadeMotion.downloadFinished && !facadeMotion.bytes)) {
+      facadePose = facadeMaster;
+    } else if (facadeMaster.bytes && facadeMaster.config) {
+      facadeMaster.set(folder, pose, lastPose, false);
+      if (facadeMaster.frames.has(pose - 1)) facadePose = facadeMaster;
+    }
+  }
   const ready = facadePose.set(folder, pose, lastPose, useAtlas);
   const havePose = ready && (pose > 1 || facadePose.shown?.position === 1);
   const keepAtlas = adapted && !posterReady && !facadeCanvas.hidden;
@@ -1766,7 +1784,8 @@ function storyPosition(target, now) {
   const stride = !packagedMedia && film === panoramaPlayer ? 6 : film === facadePose ? (film.bytes ? 12 : 36) : (buffered ? 8 : 24);
   const waiting = !film?.failed && wanted != null && (film !== facadePose || wanted > 0) &&
     (drawn == null || Math.abs(wanted - drawn) > stride);
-  if (waiting) {
+  // On reversal the requested chapter can return to already buffered frames immediately.
+  if (waiting && (drawn == null || direction === Math.sign(wanted - drawn))) {
     if (!stalledSince || stalledFilm !== film || previousPose !== drawn) stalledSince = now;
     stalledFilm = film;
     previousPose = drawn;
@@ -1784,7 +1803,8 @@ function storyPosition(target, now) {
       : rate;
     if (direction > 0 && current < end && target > start) {
       if (current < start) return start;
-      const stream = start === panoramaFront && panoramaPlayer === villageMotion && villageMotion.download;
+      const stream = start === panoramaFront && panoramaPlayer === villageMotion ? villageMotion?.download
+        : start === 15.10 && facadePose === facadeMotion ? facadeMotion?.download : null;
       const lead = stream ? stream.bufferedIndex - (wanted ?? 0) : Infinity;
       // Spend the buffered lead gradually so a cold turn can keep moving while
       // the remaining groups arrive, instead of repeatedly hitting their edge.
@@ -1823,7 +1843,8 @@ function render() {
   if (wheelStroke?.exitDelta) releaseGalleryExit();
   frameSequences.forEach(sequence => sequence.endRender());
   house.endRender();
-  facadePose.endRender();
+  facadeMaster.endRender();
+  facadeMotion?.endRender();
   houseMotion?.endRender();
   if (focusOnArrival && Math.abs(focusOnArrival.getBoundingClientRect().top) <= 2) {
     const target = focusOnArrival;
@@ -1891,15 +1912,15 @@ function measure() {
   // and the wall's resolved viewport-based CSS width, including overscan.
   const houseWidth = modelDisplayWidth() * 27 / 32;
   measurePanorama();
-  village.setRasterWidth(!packagedMedia && panoramaMaster === scrubPath('village','desktop')
-    ? 3840 : Math.min(3840, Math.round(panoramaCover * devicePixelRatio)));
+  const displayRaster = Math.min(3840, Math.ceil(panoramaCover * devicePixelRatio));
+  village.setRasterWidth(desktopMaster ? 3840 : displayRaster);
   const wallWidth = parseFloat(getComputedStyle(wall.canvas).width);
-  villageMotion?.setRasterWidth(village.rasterWidth);
+  villageMotion?.setRasterWidth(displayRaster);
   house.setRasterWidth(houseUsesRanges ? 3840 : Math.min(tabletDevice ? 1440 : 3840, Math.round(houseWidth * devicePixelRatio)));
   wall.setRasterWidth(Math.min(1536, Math.round(wallWidth * devicePixelRatio)));
   const atlasDensity = Math.min(3840 / Math.max(width,height), Math.sqrt(3840 * 2160 / (width * height)));
   const density = tabletDevice ? Math.min(devicePixelRatio, 1920 / Math.max(width, height))
-    : facadeUsesRanges ? atlasDensity : Math.min(devicePixelRatio, atlasDensity);
+    : Math.min(devicePixelRatio, atlasDensity);
   facadeCanvas.width = Math.round(width * density);
   facadeCanvas.height = Math.round(height * density);
   facadeCanvas.getContext('2d')?.setTransform(facadeCanvas.width / width, 0, 0, facadeCanvas.height / height, 0, 0);
@@ -1944,7 +1965,7 @@ function measure() {
   // A fast scroll still traverses the sweep of each filmed scene. Within the
   // plan rail the cards always follow the continuous page position directly.
   pacedSections = [[0, panoramaFront, 4], [panoramaFront, panoramaExit, panoramaTurnRate], [panoramaExit, 5.12, 2], [5.12, 6.8, 1.8], [firstPlan, 13.86, 6],
-    [13.86, 17.05, 1.65], [wallStart, wallEnd, 4],
+    [13.86, 15.10, 1.65], [15.10, 17.05, packagedMedia ? 1.65 : .77], [wallStart, wallEnd, 4],
     [filmArrival, filmSlideStart, 1.15], [filmSlideStart, formArrival, 2.2]];
   // The scene may be display:none on a direct link. Measure its actual card
   // template once per viewport size, outside the animation loop.
@@ -2761,9 +2782,11 @@ render();
 
 function prepareOnlineMedia(t) {
   if (tabletDevice && adaptiveLayout.matches && t < 4.5) loadImage(villageStill);
-  if (t >= 3.74 && t < 13.86) loadHouseMotion();
+  if (t >= panoramaFront && t < 13.86) loadHouseMotion();
   if (t < 5.12 || timeAt(window.scrollY) < 5.12) loadVillageMotion();
   if (t >= (tabletDevice ? 3.2 : panoramaTurnEnd) && !storyWarmed) warmStory(t >= 13.86);
+  if (t >= 10.5 && t < interiorArrival && !tabletDevice) loadFacadeMotion();
+  if (!laterMediaWarmed && t >= 12.6 && (t >= 16.3 || !facadeMotion || facadeMotion.downloadFinished || facadeMotion.failed)) warmLaterMedia();
   // Loaded films keep compressed packets through section exits and reversals.
   // If the initial download was interrupted, their regular seek paths remain available.
   if (tabletDevice && t > 10.5 && t < interiorEnd) facadePose.loadOnline({seekKeys:true});
@@ -2820,21 +2843,21 @@ function warmStory(lateChapter = false) {
   if (houseMotion && !lateChapter && !houseMotion.downloadFinished && !houseMotion.failed && !houseMotion.video) return;
   storyWarmed = true;
   clearTimeout(openingWarmDeadline);
-  loadVillageMotion();
+  if (timeAt(scrollY) < 5.12 || villageMotion.loading) village.loadOnline();
   // Initialize the indexes immediately. A visible pose can use its own group
   // while the original film continues streaming into the repeat-visit cache.
-  village.loadOnline();
   house.loadOnline({seekKeys:!tabletDevice && !houseMotion?.bytes});
-  if (!tabletDevice) facadePose.loadOnline({seekKeys:true});
+  if (!tabletDevice) loadFacadeMotion();
   facadePreview.src = facadePoster;
   field.style.setProperty('--facade-atlas', 'url("' + facadePoster + '")');
   scenes.panorama.style.setProperty('--panorama-poster', 'url("' + villagePoster + '")');
-  prepareContactStill();
+}
+function warmLaterMedia() {
+  laterMediaWarmed = true;
   if (!tabletDevice) {
     if (usesWallPng()) loadWallLayers(4);
     else wall.loadOnline();
     all('img[data-src]').forEach(loadImage);
-    if (!motion.matches) prepareContactFilm({progress:() => {}});
   }
 }
 
@@ -2894,7 +2917,11 @@ function firstVideoFrame(url) {
 
 function loadVillageMotion() {
   if (villageMotion.loading) return;
-  const openingBuffered = () => warmStory();
+  const openingBuffered = () => {
+    loadHouseMotion();
+    if (storyWarmed) village.loadOnline();
+    else warmStory();
+  };
   villageMotion.loadOnline({firstPlayback:true, early:earlyPanoramaOpening, onDownloaded:openingBuffered})
     .then(() => { if (!villageMotion.config) openingBuffered(); });
 }
@@ -2917,17 +2944,24 @@ function startPreloader() {
   const exitDuration = motion.matches ? 0 : 1150;
   const onlineExitAt = startupOpenedAt + onlineOpeningWindow - exitDuration;
   const directPlans = location.hash === '#plans';
-  const waitForHouse = houseMotion && !motion.matches && (directPlans || !location.hash || location.hash === '#home');
-  const openingHousePose = directPlans ? morphMiddle : morphStart;
-  const houseBufferDeadline = onlineExitAt + 1000;
+  const directFacades = location.hash === '#facades';
+  const home = !location.hash || location.hash === '#home';
+  const openingFilm = home ? villageMotion : directPlans ? houseMotion : directFacades ? facadeMotion : null;
+  const openingPose = home ? 120 : directPlans ? morphMiddle : sampleFrame(150, facadeSamples) - 1;
+  const bufferDeadline = onlineExitAt + 6500;
+  function openingBuffer() {
+    if (motion.matches || !openingFilm || openingFilm.failed || openingFilm.downloadFinished || openingFilm.bytes) return 1;
+    if (openingFilm.video) return openingFilm.video.readyState >= 2 ? 1 : 0;
+    return clamp(((openingFilm.download?.bufferedIndex ?? -1) + 1) / (openingPose + 1));
+  }
   if (!packagedMedia) {
     openingWarmDeadline = setTimeout(() => warmStory(true), 35000);
-    if (!directPlans || !houseMotion) loadVillageMotion();
-    if (location.hash && !['#home', '#plans'].includes(location.hash)) warmStory(true);
-    else {
+    if (home) loadVillageMotion();
+    else if (directFacades && facadeMotion) loadFacadeMotion();
+    else if (directPlans && houseMotion) {
       loadHouseMotion();
-      if (directPlans) warmStory();
-    }
+      warmStory();
+    } else warmStory(true);
   }
   if (!overlay.open) {
     // The HTML timeout can reveal the page before its deferred scripts arrive.
@@ -2980,10 +3014,8 @@ function startPreloader() {
       displayed = Math.min(ready, displayed + (motion.matches ? 100 : (now - previous) / 8));
     } else {
       const elapsed = clamp((now - startupOpenedAt) / (onlineExitAt - startupOpenedAt));
-      const waitingForHouse = waitForHouse && now < houseBufferDeadline &&
-        !houseMotion.bytes && !houseMotion.failed && !houseMotion.downloadFinished && !houseMotion.video &&
-        (houseMotion.download?.bufferedIndex ?? -1) < openingHousePose;
-      displayed = Math.min(ready, elapsed * 100, waitingForHouse ? 99 : 100);
+      const buffer = now >= bufferDeadline ? 1 : openingBuffer();
+      displayed = Math.max(displayed, Math.min(ready, elapsed * 100, 65 + 35 * buffer));
     }
     previous = now;
     const value = Math.floor(displayed);
