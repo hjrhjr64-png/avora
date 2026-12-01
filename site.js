@@ -320,7 +320,7 @@ const orderedPlans = [2, 3, 4, 6, 0, 1];
 const planTrack = $('#plans-cards');
 const planCards = makeCards(orderedPlans.map(i => catalog.plans[i]), planTrack, (p, i) =>
   '<div class="plan-intro" style="--description-width:' + p.descriptionWidth + '"><h3>' + p.name + '</h3><p>' + p.body + '</p></div>' +
-  '<div class="plan-stats"><div><span class="micro">Interior area</span><b><small>m²</small>' + p.m2 + '</b></div><div><span class="micro">No. of rooms</span><b>' + p.rooms + '</b></div></div>' +
+  '<div class="plan-stats"><div><span class="micro">Interior area</span><b>' + p.m2 + ' <small>m²</small></b></div><div><span class="micro">No. of rooms</span><b>' + p.rooms + '</b></div></div>' +
   '<div class="drawing" style="--drawing-width:' + p.drawingWidth + '"><img alt="Floor plan: ' + p.name + '" data-src="' + design + 'plan-' + (orderedPlans[i] + 1) + '.svg"><span class="micro">' + p.caption + '</span></div>', 'plan-card');
 let selectedPlan = -1, planStride = 0, planTrackWidth = 0, planFinalInset = 0, plansOpen = false;
 const wallCards = makeCards(catalog.wall, $('#wall-cards'), item =>
